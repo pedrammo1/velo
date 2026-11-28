@@ -28,13 +28,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -490,7 +490,7 @@ private fun DownloadCard(
                 Icon(
                     imageVector = when {
                         dl.isActive -> Icons.Rounded.Pause
-                        dl.status == DownloadStatus.COMPLETED -> Icons.Rounded.OpenInNew
+                        dl.status == DownloadStatus.COMPLETED -> Icons.AutoMirrored.Rounded.OpenInNew
                         else -> Icons.Rounded.PlayArrow
                     },
                     contentDescription = null,

@@ -28,13 +28,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -495,7 +495,7 @@ fun CategoryBadgeIcon(
         FileCategory.ARCHIVE -> palette.orange to Icons.Rounded.Archive
         FileCategory.APP -> palette.green to Icons.Rounded.Apps
         FileCategory.IMAGE -> palette.aqua to Icons.Rounded.Image
-        FileCategory.OTHER -> palette.indigo to Icons.Rounded.InsertDriveFile
+        FileCategory.OTHER -> palette.indigo to Icons.AutoMirrored.Rounded.InsertDriveFile
     }
     Box(
         modifier = modifier

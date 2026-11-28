@@ -40,13 +40,13 @@ class AdBlockEngineTest {
 
     @Test
     fun parsesAdGuardAndHostsFormatListsCleanly() {
-        val sample = """
-            ! Comment line
-            # Another comment
-            ||ads.tracker.example^$third-party
-            0.0.0.0 banner.adnetwork.test
-            127.0.0.1 localhost
-        """.trimIndent()
+        val sample = listOf(
+            "! Comment line",
+            "# Another comment",
+            "||ads.tracker.example^\$third-party",
+            "0.0.0.0 banner.adnetwork.test",
+            "127.0.0.1 localhost"
+        ).joinToString("\n")
 
         val parsed = AdBlockEngine.parseHostsOrAdGuardList(sample)
         assertTrue("ads.tracker.example" in parsed)
