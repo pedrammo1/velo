@@ -18,7 +18,7 @@ data class ParsedFilterList(
 class AdBlockEngine {
     private val blockedHostsRef = AtomicReference(DEFAULT_BLOCKED_HOSTS)
     private val exceptionHostsRef = AtomicReference(emptySet<String>())
-    private val genericCosmeticRef = AtomicReference(DEFAULT_GENERIC_COSMETIC_SELECTORS)
+    private val genericCosmeticRef = AtomicReference<Set<String>>(DEFAULT_GENERIC_COSMETIC_SELECTORS)
     private val domainCosmeticRef = AtomicReference(emptyMap<String, Set<String>>())
     private val whitelistedSitesRef = AtomicReference(emptySet<String>())
     private val blockedCounter = AtomicLong(0L)

@@ -622,7 +622,7 @@ fun BrowserScreen(
                 }
 
                 // Search & Suggestions Overlay
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isSearchFocused && !uiState.isTabGridOpen,
                     enter = fadeIn(tween(160)),
                     exit = fadeOut(tween(130))
@@ -755,7 +755,7 @@ fun BrowserScreen(
                 // Detected Media / yt-dlp FAB anchored cleanly at BottomEnd
                 val isMediaPage = !activeTab.isStartPage && YtDlpExtension.isLikelyMediaSiteUrl(activeTab.url)
                 val hasSniffed = uiState.sniffedMedia.isNotEmpty()
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = (hasSniffed || isMediaPage) && !isSearchFocused && !uiState.isTabGridOpen && fullscreenVideoView == null,
                     enter = fadeIn() + slideInVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) { it },
                     exit = fadeOut() + slideOutVertically { it },
@@ -809,7 +809,7 @@ fun BrowserScreen(
                 }
 
                 // Exit Fullscreen Pill
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isFullscreenReading && fullscreenVideoView == null,
                     enter = fadeIn() + scaleIn(initialScale = 0.85f),
                     exit = fadeOut() + scaleOut(targetScale = 0.85f),

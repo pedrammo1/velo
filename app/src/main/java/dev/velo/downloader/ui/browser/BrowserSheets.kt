@@ -1053,7 +1053,7 @@ fun SniffedMediaSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Badge(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
-                                Text(media.extBadge)
+                                Text(media.type.badge)
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
