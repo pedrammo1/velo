@@ -175,7 +175,15 @@ class AdBlockEngine {
 
             rawText.lineSequence().forEach { rawLine ->
                 val line = rawLine.trim()
-                if (line.isEmpty() || line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) {
+                if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) {
+                    return@forEach
+                }
+                if (line.startsWith("#") &&
+                    !line.startsWith("##") &&
+                    !line.startsWith("#@#") &&
+                    !line.startsWith("#?#") &&
+                    !line.startsWith("#%#")
+                ) {
                     return@forEach
                 }
 
