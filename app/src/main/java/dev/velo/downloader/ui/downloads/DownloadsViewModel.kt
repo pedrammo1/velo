@@ -46,7 +46,9 @@ data class AddSheetDraft(
     val isExtractingYtDlp: Boolean = false,
     val ytDlpInfo: ExtractedMediaInfo? = null,
     val selectedPreset: YtDlpFormatPreset? = null,
-    val ytDlpError: String? = null
+    val ytDlpError: String? = null,
+    val customTreeUri: String? = null,
+    val customFolderLabel: String? = null
 )
 
 data class DownloadsUiState(
@@ -159,14 +161,17 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         cookie: String = ""
     ) {
         val trimmed = url.trim()
+        val currentSettings = uiState.value.settings
         _addDraft.value = AddSheetDraft(
             url = trimmed,
             customFileName = fileName,
-            segmentCount = uiState.value.settings.defaultSegmentCount,
+            segmentCount = currentSettings.defaultSegmentCount,
             referer = referer,
             userAgent = userAgent,
             cookie = cookie,
-            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed)
+            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed),
+            customTreeUri = currentSettings.customDownloadTreeUri,
+            customFolderLabel = currentSettings.customDownloadFolderLabel
         )
         if (trimmed.startsWith("http", ignoreCase = true) && !YtDlpExtension.isLikelyMediaSiteUrl(trimmed)) {
             probeDraftUrl()
@@ -204,6 +209,13 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateDraftScheduleDelay(minutes: Int) {
         _addDraft.value = _addDraft.value.copy(scheduleDelayMinutes = minutes)
+    }
+
+    fun updateDraftFolder(treeUri: String?, label: String?) {
+        _addDraft.value = _addDraft.value.copy(
+            customTreeUri = treeUri,
+            customFolderLabel = label
+        )
     }
 
     fun selectYtDlpPreset(preset: YtDlpFormatPreset) {
@@ -290,7 +302,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     audioOnly = preset.audioOnly,
                     extHint = preset.extHint,
                     thumbnailUrl = ytInfo.thumbnailUrl,
-                    scheduledAtMillis = scheduledAt
+                    scheduledAtMillis = scheduledAt,
+                    targetTreeUri = draft.customTreeUri
                 )
             } else if (draft.isLikelyMediaSite && extensions.isEnabled(ExtensionIds.YT_DLP)) {
                 val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
@@ -301,7 +314,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     audioOnly = defaultPreset.audioOnly,
                     extHint = defaultPreset.extHint,
                     thumbnailUrl = null,
-                    scheduledAtMillis = scheduledAt
+                    scheduledAtMillis = scheduledAt,
+                    targetTreeUri = draft.customTreeUri
                 )
             } else {
                 coordinator.enqueueDirectDownload(
@@ -311,7 +325,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     referer = draft.referer,
                     userAgent = draft.userAgent,
                     cookie = draft.cookie,
-                    scheduledAtMillis = scheduledAt
+                    scheduledAtMillis = scheduledAt,
+                    targetTreeUri = draft.customTreeUri
                 )
             }
             dismissClipboardBanner()

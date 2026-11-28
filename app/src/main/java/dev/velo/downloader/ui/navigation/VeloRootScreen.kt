@@ -192,7 +192,8 @@ fun VeloRootScreen(
                                 onWifiOnlyChange = settingsViewModel::setWifiOnly,
                                 onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
                                 onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
-                                onAutoCategorizeChange = settingsViewModel::setAutoCategorize
+                                onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
+                                onCustomFolderChange = settingsViewModel::setCustomDownloadFolder
                             )
                         }
                     }
@@ -231,6 +232,7 @@ fun VeloRootScreen(
                 onProbeUrl = downloadsViewModel::probeDraftUrl,
                 onFetchYtDlp = downloadsViewModel::enableAndFetchYtDlp,
                 onSelectPreset = downloadsViewModel::selectYtDlpPreset,
+                onFolderChange = downloadsViewModel::updateDraftFolder,
                 onStartDownload = {
                     downloadsViewModel.submitDraft {
                         showAddSheet = false

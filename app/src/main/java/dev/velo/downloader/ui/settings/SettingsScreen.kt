@@ -2,6 +2,8 @@ package dev.velo.downloader.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,9 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.engine.StoragePathFormatter
 import dev.velo.downloader.ui.theme.AppleGroupedSection
 import dev.velo.downloader.ui.theme.AppleSectionDivider
 import dev.velo.downloader.ui.theme.AppleSegmentedControl
@@ -61,10 +66,26 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Int) -> Unit,
     onClipboardMonitorChange: (Boolean) -> Unit,
-    onAutoCategorizeChange: (Boolean) -> Unit
+    onAutoCategorizeChange: (Boolean) -> Unit,
+    onCustomFolderChange: (String?, String?) -> Unit
 ) {
     val palette = LocalVeloPalette.current
     val context = LocalContext.current
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            val label = StoragePathFormatter.formatTreeUri(uri)
+            onCustomFolderChange(uri.toString(), label)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -228,6 +249,63 @@ fun SettingsScreen(
                 }
             }
 
+            // Storage
+            item {
+                val activeFolderLabel = settings.customDownloadFolderLabel
+                    ?: "Downloads/${settings.defaultDownloadFolder}"
+                AppleGroupedSection(
+                    title = "Storage",
+                    footer = "Choose any folder on Internal Storage or SD Card for finished downloads."
+                ) {
+                    AppleSettingsRow(
+                        icon = Icons.Rounded.Folder,
+                        iconTint = palette.blue,
+                        title = "Download Folder",
+                        subtitle = activeFolderLabel,
+                        onClick = { folderPicker.launch(null) },
+                        trailing = {
+                            Text(
+                                text = "Change",
+                                color = palette.blue,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    )
+                    if (!settings.customDownloadTreeUri.isNullOrBlank()) {
+                        AppleSectionDivider()
+                        AppleSettingsRow(
+                            icon = Icons.Rounded.RestartAlt,
+                            iconTint = palette.orange,
+                            title = "Reset to Default Folder",
+                            subtitle = "Downloads/${settings.defaultDownloadFolder}",
+                            onClick = { onCustomFolderChange(null, null) },
+                            trailing = {
+                                Text(
+                                    text = "Reset",
+                                    color = palette.orange,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        )
+                    }
+                    AppleSectionDivider()
+                    AppleSettingsRow(
+                        icon = Icons.Rounded.FolderCopy,
+                        iconTint = palette.pink,
+                        title = "Auto-Categorize Downloads",
+                        subtitle = "Sort into $activeFolderLabel/<Type>",
+                        trailing = {
+                            AppleSwitch(
+                                checked = settings.autoCategorize,
+                                onCheckedChange = onAutoCategorizeChange
+                            )
+                        }
+                    )
+                }
+            }
+
             // Smart Features
             item {
                 AppleGroupedSection(title = "Smart Features") {
@@ -240,19 +318,6 @@ fun SettingsScreen(
                             AppleSwitch(
                                 checked = settings.clipboardMonitorEnabled,
                                 onCheckedChange = onClipboardMonitorChange
-                            )
-                        }
-                    )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.FolderCopy,
-                        iconTint = palette.pink,
-                        title = "Auto-Categorize Downloads",
-                        subtitle = "Sort into Downloads/Velo/<Type>",
-                        trailing = {
-                            AppleSwitch(
-                                checked = settings.autoCategorize,
-                                onCheckedChange = onAutoCategorizeChange
                             )
                         }
                     )

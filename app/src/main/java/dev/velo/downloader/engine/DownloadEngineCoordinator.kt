@@ -89,7 +89,8 @@ class DownloadEngineCoordinator(
         referer: String? = null,
         userAgent: String? = null,
         cookie: String? = null,
-        scheduledAtMillis: Long? = null
+        scheduledAtMillis: Long? = null,
+        targetTreeUri: String? = null
     ): Long {
         val settings = repository.settingsFlow.first()
         val cleanName = customFileName?.trim()?.takeIf { it.isNotEmpty() }
@@ -113,6 +114,7 @@ class DownloadEngineCoordinator(
             userAgent = userAgent?.takeIf { it.isNotBlank() },
             cookie = cookie?.takeIf { it.isNotBlank() },
             partFilePath = partFile.absolutePath,
+            targetTreeUri = targetTreeUri?.takeIf { it.isNotBlank() },
             scheduledAtMillis = scheduledAtMillis
         )
         val id = repository.insertDownload(entity)
@@ -137,7 +139,8 @@ class DownloadEngineCoordinator(
         audioOnly: Boolean,
         extHint: String,
         thumbnailUrl: String?,
-        scheduledAtMillis: Long? = null
+        scheduledAtMillis: Long? = null,
+        targetTreeUri: String? = null
     ): Long {
         val settings = repository.settingsFlow.first()
         val safeBase = FileCategoryResolver.sanitizeFileName(title)
@@ -162,6 +165,7 @@ class DownloadEngineCoordinator(
             supportsRange = false,
             status = if (isScheduled) DownloadStatus.SCHEDULED else DownloadStatus.QUEUED,
             partFilePath = tempDir.absolutePath,
+            targetTreeUri = targetTreeUri?.takeIf { it.isNotBlank() },
             thumbnailUrl = thumbnailUrl,
             scheduledAtMillis = scheduledAtMillis
         )
@@ -459,7 +463,8 @@ class DownloadEngineCoordinator(
             mimeType = entity.mimeType,
             category = entity.category,
             autoCategorize = settings.autoCategorize,
-            baseFolder = settings.defaultDownloadFolder
+            baseFolder = settings.defaultDownloadFolder,
+            customTreeUri = entity.targetTreeUri ?: settings.customDownloadTreeUri
         )
         repository.markCompleted(
             id = entity.id,
@@ -550,7 +555,8 @@ class DownloadEngineCoordinator(
             mimeType = entity.mimeType,
             category = category,
             autoCategorize = settings.autoCategorize,
-            baseFolder = settings.defaultDownloadFolder
+            baseFolder = settings.defaultDownloadFolder,
+            customTreeUri = entity.targetTreeUri ?: settings.customDownloadTreeUri
         )
         tempDir.deleteRecursively()
 

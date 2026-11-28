@@ -1,5 +1,8 @@
 package dev.velo.downloader.ui.downloads
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -53,11 +57,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.velo.downloader.engine.StoragePathFormatter
 import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.theme.LocalVeloPalette
 import kotlin.math.roundToInt
@@ -76,12 +82,28 @@ fun AddDownloadSheet(
     onProbeUrl: () -> Unit,
     onFetchYtDlp: () -> Unit,
     onSelectPreset: (dev.velo.downloader.extensions.ytdlp.YtDlpFormatPreset) -> Unit,
+    onFolderChange: (String?, String?) -> Unit,
     onStartDownload: () -> Unit
 ) {
     val palette = LocalVeloPalette.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAdvancedHeaders by remember { mutableStateOf(false) }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            onFolderChange(uri.toString(), StoragePathFormatter.formatTreeUri(uri))
+        }
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = palette.blue,
@@ -331,6 +353,53 @@ fun AddDownloadSheet(
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Save Location selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.cardElevated)
+                    .clickable { folderPicker.launch(null) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = palette.blue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Save Location",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = draft.customFolderLabel ?: "Downloads/Velo",
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.blue.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Change",
+                        color = palette.blue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
 
             // Connections slider (when using direct multi-segment engine)
             if (draft.ytDlpInfo == null) {

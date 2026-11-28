@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import dev.velo.downloader.data.db.FileCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,12 +24,31 @@ object MediaStoreExporter {
         mimeType: String?,
         category: FileCategory,
         autoCategorize: Boolean,
-        baseFolder: String = "Velo"
+        baseFolder: String = "Velo",
+        customTreeUri: String? = null
     ): String? = withContext(Dispatchers.IO) {
         if (!sourceFile.exists()) return@withContext null
-        val subFolder = if (autoCategorize) "$baseFolder/${category.label}" else baseFolder
         val resolvedMime = mimeType?.substringBefore(';')?.trim()?.ifBlank { null }
             ?: "application/octet-stream"
+
+        if (!customTreeUri.isNullOrBlank()) {
+            val safResult = runCatching {
+                exportToSafTree(
+                    context = context,
+                    sourceFile = sourceFile,
+                    treeUri = Uri.parse(customTreeUri),
+                    fileName = fileName,
+                    mimeType = resolvedMime,
+                    category = category,
+                    autoCategorize = autoCategorize
+                )
+            }.getOrNull()
+            if (!safResult.isNullOrBlank()) {
+                return@withContext safResult
+            }
+        }
+
+        val subFolder = if (autoCategorize) "$baseFolder/${category.label}" else baseFolder
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -81,6 +101,59 @@ object MediaStoreExporter {
                 targetFile
             ).toString()
         }
+    }
+
+    private fun exportToSafTree(
+        context: Context,
+        sourceFile: File,
+        treeUri: Uri,
+        fileName: String,
+        mimeType: String,
+        category: FileCategory,
+        autoCategorize: Boolean
+    ): String? {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+        if (!root.exists() || !root.canWrite()) return null
+
+        val targetDir = if (autoCategorize) {
+            root.findFile(category.label)?.takeIf { it.isDirectory }
+                ?: root.createDirectory(category.label)
+                ?: root
+        } else {
+            root
+        }
+
+        val uniqueName = uniqueDocumentName(targetDir, fileName)
+        // Use application/octet-stream when extension is already present so DocumentsProvider doesn't double-append it
+        val creationMime = if (uniqueName.contains('.')) "application/octet-stream" else mimeType
+        val doc = targetDir.createFile(creationMime, uniqueName) ?: return null
+
+        return try {
+            context.contentResolver.openOutputStream(doc.uri)?.use { out ->
+                FileInputStream(sourceFile).use { input ->
+                    input.copyTo(out, bufferSize = 64 * 1024)
+                }
+            } ?: throw IllegalStateException("Unable to open SAF output stream")
+            sourceFile.delete()
+            doc.uri.toString()
+        } catch (e: Exception) {
+            runCatching { doc.delete() }
+            throw e
+        }
+    }
+
+    private fun uniqueDocumentName(dir: DocumentFile, fileName: String): String {
+        if (dir.findFile(fileName) == null) return fileName
+        val dot = fileName.lastIndexOf('.')
+        val base = if (dot > 0) fileName.substring(0, dot) else fileName
+        val ext = if (dot > 0) fileName.substring(dot) else ""
+        var counter = 1
+        var candidate = "$base ($counter)$ext"
+        while (dir.findFile(candidate) != null) {
+            counter++
+            candidate = "$base ($counter)$ext"
+        }
+        return candidate
     }
 
     private fun uniqueTargetFile(dir: File, fileName: String): File {

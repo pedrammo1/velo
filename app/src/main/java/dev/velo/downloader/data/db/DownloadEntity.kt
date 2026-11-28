@@ -57,6 +57,7 @@ data class DownloadEntity(
     val cookie: String? = null,
     val partFilePath: String = "",
     val outputUri: String? = null,
+    val targetTreeUri: String? = null,
     val thumbnailUrl: String? = null,
     val scheduledAtMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),

@@ -27,7 +27,9 @@ data class VeloSettings(
     val speedLimitKbps: Int = 0,
     val clipboardMonitorEnabled: Boolean = true,
     val autoCategorize: Boolean = true,
-    val defaultDownloadFolder: String = "Velo"
+    val defaultDownloadFolder: String = "Velo",
+    val customDownloadTreeUri: String? = null,
+    val customDownloadFolderLabel: String? = null
 )
 
 class VeloPreferences(private val context: Context) {
@@ -40,6 +42,8 @@ class VeloPreferences(private val context: Context) {
         val CLIPBOARD_MONITOR = booleanPreferencesKey("clipboard_monitor")
         val AUTO_CATEGORIZE = booleanPreferencesKey("auto_categorize")
         val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
+        val CUSTOM_TREE_URI = stringPreferencesKey("custom_tree_uri")
+        val CUSTOM_FOLDER_LABEL = stringPreferencesKey("custom_folder_label")
     }
 
     val settingsFlow: Flow<VeloSettings> = context.dataStore.data.map { prefs ->
@@ -53,7 +57,9 @@ class VeloPreferences(private val context: Context) {
             speedLimitKbps = (prefs[Keys.SPEED_LIMIT_KBPS] ?: 0).coerceAtLeast(0),
             clipboardMonitorEnabled = prefs[Keys.CLIPBOARD_MONITOR] ?: true,
             autoCategorize = prefs[Keys.AUTO_CATEGORIZE] ?: true,
-            defaultDownloadFolder = prefs[Keys.DOWNLOAD_FOLDER]?.ifBlank { "Velo" } ?: "Velo"
+            defaultDownloadFolder = prefs[Keys.DOWNLOAD_FOLDER]?.ifBlank { "Velo" } ?: "Velo",
+            customDownloadTreeUri = prefs[Keys.CUSTOM_TREE_URI]?.takeIf { it.isNotBlank() },
+            customDownloadFolderLabel = prefs[Keys.CUSTOM_FOLDER_LABEL]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -83,5 +89,21 @@ class VeloPreferences(private val context: Context) {
 
     suspend fun setAutoCategorize(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CATEGORIZE] = enabled }
+    }
+
+    suspend fun setCustomDownloadFolder(treeUri: String?, label: String?) {
+        context.dataStore.edit { prefs ->
+            if (treeUri.isNullOrBlank()) {
+                prefs.remove(Keys.CUSTOM_TREE_URI)
+                prefs.remove(Keys.CUSTOM_FOLDER_LABEL)
+            } else {
+                prefs[Keys.CUSTOM_TREE_URI] = treeUri
+                if (!label.isNullOrBlank()) {
+                    prefs[Keys.CUSTOM_FOLDER_LABEL] = label
+                } else {
+                    prefs.remove(Keys.CUSTOM_FOLDER_LABEL)
+                }
+            }
+        }
     }
 }

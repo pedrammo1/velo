@@ -113,4 +113,7 @@ class DownloadRepository(
     suspend fun setClipboardMonitorEnabled(enabled: Boolean) =
         preferences.setClipboardMonitorEnabled(enabled)
     suspend fun setAutoCategorize(enabled: Boolean) = preferences.setAutoCategorize(enabled)
+
+    suspend fun setCustomDownloadFolder(treeUri: String?, label: String?) =
+        preferences.setCustomDownloadFolder(treeUri, label)
 }

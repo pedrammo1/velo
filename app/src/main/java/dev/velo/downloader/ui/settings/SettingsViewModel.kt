@@ -47,4 +47,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setAutoCategorize(enabled: Boolean) {
         viewModelScope.launch { repo.setAutoCategorize(enabled) }
     }
+
+    fun setCustomDownloadFolder(treeUri: String?, label: String?) {
+        viewModelScope.launch { repo.setCustomDownloadFolder(treeUri, label) }
+    }
 }
