@@ -9,6 +9,7 @@ import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.data.prefs.buildProxyUriOrNull
 import dev.velo.downloader.engine.FileActionHelper
 import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.ProbeResult
@@ -16,6 +17,7 @@ import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.ytdlp.ExtractedMediaInfo
 import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
 import dev.velo.downloader.extensions.ytdlp.YtDlpFormatPreset
+import dev.velo.downloader.ui.common.Formatters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,8 @@ enum class StorageTarget {
 
 data class AddSheetDraft(
     val url: String = "",
+    val isBatchMode: Boolean = false,
+    val batchUrlsText: String = "",
     val customFileName: String = "",
     val segmentCount: Int = 8,
     val referer: String = "",
@@ -202,6 +206,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    fun setBatchMode(enabled: Boolean) {
+        _addDraft.value = _addDraft.value.copy(isBatchMode = enabled)
+    }
+
+    fun updateBatchUrlsText(text: String) {
+        _addDraft.value = _addDraft.value.copy(batchUrlsText = text)
+    }
+
     fun updateDraftFileName(name: String) {
         _addDraft.value = _addDraft.value.copy(customFileName = name)
     }
@@ -295,7 +307,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             if (!extensions.isEnabled(ExtensionIds.YT_DLP)) {
                 extensions.toggleExtension(ExtensionIds.YT_DLP, true)
             }
-            extensions.ytDlp.extractMediaInfo(app, cleanUrl)
+            val proxyUrl = uiState.value.settings.buildProxyUriOrNull()
+            extensions.ytDlp.extractMediaInfo(app, cleanUrl, proxyUrl = proxyUrl)
                 .onSuccess { info ->
                     _addDraft.value = _addDraft.value.copy(
                         isExtractingYtDlp = false,
@@ -361,6 +374,50 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
+            }
+            dismissClipboardBanner()
+            onDone()
+        }
+    }
+
+    fun submitBatchDraft(onDone: () -> Unit) {
+        val draft = _addDraft.value
+        val urls = Formatters.extractAllHttpUrls(draft.batchUrlsText)
+        if (urls.isEmpty()) return
+
+        val scheduledAt = if (draft.scheduleDelayMinutes > 0) {
+            System.currentTimeMillis() + draft.scheduleDelayMinutes * 60_000L
+        } else {
+            null
+        }
+
+        viewModelScope.launch {
+            val ytDlpActive = extensions.isEnabled(ExtensionIds.YT_DLP)
+            val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
+            urls.forEach { url ->
+                if (ytDlpActive && YtDlpExtension.isLikelyMediaSiteUrl(url)) {
+                    coordinator.enqueueYtDlpDownload(
+                        url = url,
+                        title = "Velo Media",
+                        formatSelector = defaultPreset.formatSelector,
+                        audioOnly = defaultPreset.audioOnly,
+                        extHint = defaultPreset.extHint,
+                        thumbnailUrl = null,
+                        scheduledAtMillis = scheduledAt,
+                        targetTreeUri = draft.customTreeUri
+                    )
+                } else {
+                    coordinator.enqueueDirectDownload(
+                        url = url,
+                        customFileName = null,
+                        segmentCount = draft.segmentCount,
+                        referer = draft.referer,
+                        userAgent = draft.userAgent,
+                        cookie = draft.cookie,
+                        scheduledAtMillis = scheduledAt,
+                        targetTreeUri = draft.customTreeUri
+                    )
+                }
             }
             dismissClipboardBanner()
             onDone()

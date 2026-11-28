@@ -1,12 +1,16 @@
 package dev.velo.downloader.ui.files
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,13 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,19 +32,21 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
@@ -50,49 +55,64 @@ import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
+import dev.velo.downloader.engine.FileActionHelper
+import dev.velo.downloader.engine.FileChecksums
 import dev.velo.downloader.ui.common.Formatters
-import dev.velo.downloader.ui.theme.AppleGroupedSection
-import dev.velo.downloader.ui.theme.AppleSectionDivider
-import dev.velo.downloader.ui.theme.AppleSettingsRow
-import dev.velo.downloader.ui.theme.CategoryBadgeIcon
-import dev.velo.downloader.ui.theme.LiquidGlassSurface
-import dev.velo.downloader.ui.theme.LocalVeloPalette
-import dev.velo.downloader.ui.theme.applePressScale
+import kotlinx.coroutines.launch
+import dev.velo.downloader.ui.theme.CategoryAvatar
+import dev.velo.downloader.ui.theme.M3SettingsCard
+import dev.velo.downloader.ui.theme.M3SettingsDivider
+import dev.velo.downloader.ui.theme.M3SettingsItem
+import dev.velo.downloader.ui.theme.m3PressScale
 import java.text.DateFormat
 import java.util.Date
 
@@ -106,7 +126,6 @@ private enum class FileSortOrder(val label: String) {
 @Composable
 fun FilesScreen(
     completedItems: List<DownloadWithSegments>,
-    hazeState: HazeState,
     onOpenFile: (DownloadWithSegments) -> Unit,
     onOpenWithFile: (DownloadWithSegments) -> Unit,
     onShareFile: (DownloadWithSegments) -> Unit,
@@ -115,8 +134,11 @@ fun FilesScreen(
     onDeleteFile: (Long, Boolean) -> Unit,
     onDeleteMultiple: (List<Long>, Boolean) -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<FileCategory?>(null) }
@@ -156,330 +178,305 @@ fun FilesScreen(
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
     }
 
-    Box(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-        ) {
-            // Top Header
-            Column(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            LargeTopAppBar(
+                title = {
                     Column {
-                        Text(
-                            text = "Files",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = palette.textPrimary
-                        )
+                        Text("Files")
                         Text(
                             text = "${completedItems.size} files • ${Formatters.formatBytes(totalBytes)}",
-                            style = MaterialTheme.typography.bodyMedium.merge(
+                            style = MaterialTheme.typography.labelMedium.merge(
                                 TextStyle(fontFeatureSettings = "tnum")
                             ),
-                            color = palette.textSecondary
+                            color = cs.onSurfaceVariant
                         )
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilesHeaderButton(
-                            icon = Icons.Rounded.Checklist,
-                            tint = if (isMultiSelect) Color.White else palette.blue,
-                            bgColor = if (isMultiSelect) palette.blue else palette.card,
-                            contentDescription = "Select",
-                            onClick = {
-                                isMultiSelect = !isMultiSelect
-                                if (!isMultiSelect) selectedIds = emptySet()
-                            }
-                        )
-                        FilesHeaderButton(
-                            icon = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                            tint = palette.blue,
-                            bgColor = palette.card,
-                            contentDescription = "Toggle View",
-                            onClick = { isGridView = !isGridView }
-                        )
-                        Box {
-                            FilesHeaderButton(
-                                icon = Icons.AutoMirrored.Rounded.Sort,
-                                tint = palette.blue,
-                                bgColor = palette.card,
-                                contentDescription = "Sort",
-                                onClick = { showSortMenu = true }
+                },
+                actions = {
+                    FilledTonalIconButton(
+                        onClick = {
+                            isMultiSelect = !isMultiSelect
+                            if (!isMultiSelect) selectedIds = emptySet()
+                        },
+                        colors = if (isMultiSelect) {
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary
                             )
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
+                        } else {
+                            IconButtonDefaults.filledTonalIconButtonColors()
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Checklist, contentDescription = "Select")
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    FilledTonalIconButton(onClick = { isGridView = !isGridView }) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                            contentDescription = "Toggle View"
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Box {
+                        FilledTonalIconButton(onClick = { showSortMenu = true }) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort")
+                        }
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false }
+                        ) {
+                            FileSortOrder.entries.forEach { order ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = order.label,
+                                            fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (order == sortOrder) cs.primary else cs.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        sortOrder = order
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = cs.background,
+                    scrolledContainerColor = cs.surfaceContainer
+                )
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search downloaded files...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = cs.surfaceContainerLow,
+                            unfocusedContainerColor = cs.surfaceContainerLow,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = cs.primary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val allSelected = selectedCategory == null
+                        FilterChip(
+                            selected = allSelected,
+                            onClick = { selectedCategory = null },
+                            label = { Text("All (${completedItems.size})") },
+                            leadingIcon = if (allSelected) {
+                                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                        FileCategory.entries.forEach { cat ->
+                            val count = completedItems.count { it.download.category == cat }
+                            if (count > 0) {
+                                val selected = selectedCategory == cat
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedCategory = if (selected) null else cat },
+                                    label = { Text("${cat.label} ($count)") },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                                    } else null
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredFiles.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 32.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = cs.primaryContainer,
+                                modifier = Modifier.size(72.dp)
                             ) {
-                                FileSortOrder.entries.forEach { order ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = order.label,
-                                                fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (order == sortOrder) palette.blue else palette.textPrimary
-                                            )
-                                        },
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = null,
+                                        tint = cs.onPrimaryContainer,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (completedItems.isEmpty()) "No Downloaded Files" else "No Matching Files",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = cs.onBackground
+                            )
+                            Text(
+                                text = if (completedItems.isEmpty()) {
+                                    "Finished downloads appear here with Open, Open With, Share, Rename, and Delete controls."
+                                } else {
+                                    "Try clearing your search or category filter."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = isGridView,
+                        transitionSpec = {
+                            (fadeIn() + scaleIn(initialScale = 0.96f)).togetherWith(fadeOut())
+                        },
+                        label = "files_view_mode",
+                        modifier = Modifier.weight(1f)
+                    ) { grid ->
+                        if (grid) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 4.dp,
+                                    bottom = if (isMultiSelect) 92.dp else 24.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredFiles, key = { it.download.id }) { item ->
+                                    val selected = item.download.id in selectedIds
+                                    FileGridCard(
+                                        item = item,
+                                        isMultiSelect = isMultiSelect,
+                                        selected = selected,
                                         onClick = {
-                                            sortOrder = order
-                                            showSortMenu = false
-                                        }
+                                            if (isMultiSelect) toggleSelection(item.download.id)
+                                            else onOpenFile(item)
+                                        },
+                                        onMoreClick = { actionTarget = item },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 4.dp,
+                                    bottom = if (isMultiSelect) 92.dp else 24.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredFiles, key = { it.download.id }) { item ->
+                                    val selected = item.download.id in selectedIds
+                                    FileListCard(
+                                        item = item,
+                                        isMultiSelect = isMultiSelect,
+                                        selected = selected,
+                                        onClick = {
+                                            if (isMultiSelect) toggleSelection(item.download.id)
+                                            else onOpenFile(item)
+                                        },
+                                        onMoreClick = { actionTarget = item },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
                         }
                     }
                 }
-
-                // Search Pill
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .clip(CircleShape)
-                        .background(palette.card)
-                        .border(0.6.dp, palette.divider, CircleShape)
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 14.sp),
-                        cursorBrush = SolidColor(palette.blue),
-                        decorationBox = { inner ->
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Search downloaded files...",
-                                    color = palette.textSecondary,
-                                    fontSize = 14.sp
-                                )
-                            }
-                            inner()
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = palette.textSecondary,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { searchQuery = "" }
-                        )
-                    }
-                }
-
-                // Category Chips with counts
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FileCategoryChip(
-                        label = "All (${completedItems.size})",
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null }
-                    )
-                    FileCategory.entries.forEach { cat ->
-                        val count = completedItems.count { it.download.category == cat }
-                        if (count > 0) {
-                            FileCategoryChip(
-                                label = "${cat.label} ($count)",
-                                selected = selectedCategory == cat,
-                                onClick = {
-                                    selectedCategory = if (selectedCategory == cat) null else cat
-                                }
-                            )
-                        }
-                    }
-                }
             }
 
-            // Content: Empty, List, or Grid
-            if (filteredFiles.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(bottom = 100.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(horizontal = 32.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(70.dp)
-                                .clip(CircleShape)
-                                .background(palette.blue.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = palette.blue,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                        Text(
-                            text = if (completedItems.isEmpty()) "No Downloaded Files" else "No Matching Files",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = if (completedItems.isEmpty()) {
-                                "Finished downloads will appear here with quick Open, Share, Rename, and Delete controls."
-                            } else {
-                                "Try clearing your search or category filter."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary
-                        )
-                    }
-                }
-            } else if (isGridView) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = if (isMultiSelect) 168.dp else 112.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filteredFiles, key = { it.download.id }) { item ->
-                        val selected = item.download.id in selectedIds
-                        FileGridCard(
-                            item = item,
-                            isMultiSelect = isMultiSelect,
-                            selected = selected,
-                            onClick = {
-                                if (isMultiSelect) toggleSelection(item.download.id)
-                                else onOpenFile(item)
-                            },
-                            onMoreClick = { actionTarget = item }
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = if (isMultiSelect) 168.dp else 112.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filteredFiles, key = { it.download.id }) { item ->
-                        val selected = item.download.id in selectedIds
-                        FileListCard(
-                            item = item,
-                            isMultiSelect = isMultiSelect,
-                            selected = selected,
-                            onClick = {
-                                if (isMultiSelect) toggleSelection(item.download.id)
-                                else onOpenFile(item)
-                            },
-                            onMoreClick = { actionTarget = item }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Multi-Select Floating Liquid Glass Bar
-        AnimatedVisibility(
-            visible = isMultiSelect && selectedIds.isNotEmpty(),
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 86.dp, start = 20.dp, end = 20.dp)
-        ) {
-            LiquidGlassSurface(
+            // Multi-Select Floating M3 Bar
+            AnimatedVisibility(
+                visible = isMultiSelect && selectedIds.isNotEmpty(),
+                enter = fadeIn() + slideInVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy)) { it },
+                exit = fadeOut() + slideOutVertically { it },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                hazeState = hazeState,
-                shape = CircleShape,
-                blurRadius = 24.dp
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Surface(
+                    shape = CircleShape,
+                    color = cs.surfaceContainerHighest,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "${selectedIds.size} selected",
-                        color = palette.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(palette.blue.copy(alpha = 0.16f))
-                                .clickable {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cs.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = {
                                     val chosen = completedItems.filter { it.download.id in selectedIds }
                                     onShareMultiple(chosen)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Rounded.Share, null, tint = palette.blue, modifier = Modifier.size(16.dp))
-                            Text("Share", color = palette.blue, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(palette.red.copy(alpha = 0.16f))
-                                .clickable { showBatchDeleteDialog = true }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, null, tint = palette.red, modifier = Modifier.size(16.dp))
-                            Text("Delete", color = palette.red, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Share")
+                            }
+                            FilledTonalButton(
+                                onClick = { showBatchDeleteDialog = true }
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, null, tint = cs.error, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Delete", color = cs.error)
+                            }
                         }
                     }
                 }
@@ -487,12 +484,10 @@ fun FilesScreen(
         }
     }
 
-    // File Actions Sheet
     actionTarget?.let { target ->
         ModalBottomSheet(
             onDismissRequest = { actionTarget = null },
-            containerColor = palette.card,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            containerColor = cs.surfaceContainerLow
         ) {
             Column(
                 modifier = Modifier
@@ -506,12 +501,12 @@ fun FilesScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 4.dp)
                 ) {
-                    CategoryBadgeIcon(category = target.download.category, size = 42.dp)
+                    CategoryAvatar(category = target.download.category, size = 42.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = target.download.fileName,
                             style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary,
+                            color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -519,78 +514,56 @@ fun FilesScreen(
                         Text(
                             text = "${Formatters.formatBytes(sizeBytes)} • ${target.download.category.label}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary
+                            color = cs.onSurfaceVariant
                         )
                     }
                 }
 
-                AppleGroupedSection {
-                    AppleSettingsRow(
+                M3SettingsCard {
+                    M3SettingsItem(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        iconTint = palette.blue,
                         title = "Open",
-                        onClick = {
-                            actionTarget = null
-                            onOpenFile(target)
-                        },
-                        trailing = {}
+                        onClick = { actionTarget = null; onOpenFile(target) }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
+                    M3SettingsDivider()
+                    M3SettingsItem(
                         icon = Icons.Rounded.OpenWith,
-                        iconTint = palette.indigo,
                         title = "Open With...",
-                        onClick = {
-                            actionTarget = null
-                            onOpenWithFile(target)
-                        },
-                        trailing = {}
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
+                        onClick = { actionTarget = null; onOpenWithFile(target) }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
+                    M3SettingsDivider()
+                    M3SettingsItem(
                         icon = Icons.Rounded.Share,
-                        iconTint = palette.green,
                         title = "Share File",
-                        onClick = {
-                            actionTarget = null
-                            onShareFile(target)
-                        },
-                        trailing = {}
+                        iconContainerColor = cs.tertiaryContainer,
+                        iconTint = cs.onTertiaryContainer,
+                        onClick = { actionTarget = null; onShareFile(target) }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
+                    M3SettingsDivider()
+                    M3SettingsItem(
                         icon = Icons.Rounded.DriveFileRenameOutline,
-                        iconTint = palette.orange,
                         title = "Rename",
-                        onClick = {
-                            actionTarget = null
-                            renameTarget = target
-                        },
-                        trailing = {}
+                        onClick = { actionTarget = null; renameTarget = target }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
+                    M3SettingsDivider()
+                    M3SettingsItem(
                         icon = Icons.Rounded.Info,
-                        iconTint = palette.aqua,
                         title = "File Info",
-                        onClick = {
-                            actionTarget = null
-                            infoTarget = target
-                        },
-                        trailing = {}
+                        iconContainerColor = cs.surfaceContainerHighest,
+                        iconTint = cs.onSurfaceVariant,
+                        onClick = { actionTarget = null; infoTarget = target }
                     )
                 }
 
-                AppleGroupedSection {
-                    AppleSettingsRow(
+                M3SettingsCard {
+                    M3SettingsItem(
                         icon = Icons.Rounded.DeleteOutline,
-                        iconTint = palette.red,
                         title = "Delete",
-                        onClick = {
-                            actionTarget = null
-                            singleDeleteTarget = target
-                        },
-                        trailing = {}
+                        iconContainerColor = cs.errorContainer,
+                        iconTint = cs.onErrorContainer,
+                        onClick = { actionTarget = null; singleDeleteTarget = target }
                     )
                 }
             }
@@ -633,17 +606,143 @@ fun FilesScreen(
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(dl.completedAtMillis ?: dl.createdAtMillis))
         }
+        var checksums by remember(dl.id) { mutableStateOf<FileChecksums?>(null) }
+        var isHashing by remember(dl.id) { mutableStateOf(false) }
+        var hashError by remember(dl.id) { mutableStateOf(false) }
+        var expectedHash by remember(dl.id) { mutableStateOf("") }
+
         AlertDialog(
             onDismissRequest = { infoTarget = null },
-            title = { Text("File Info") },
+            title = { Text("File Info & Integrity") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     InfoLine("Name", dl.fileName)
                     InfoLine("Size", Formatters.formatBytes(sizeBytes))
                     InfoLine("Category", dl.category.label)
                     InfoLine("Completed", formattedDate)
                     InfoLine("Location", dl.outputUri ?: "Unknown")
                     InfoLine("Source URL", dl.url)
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                    Text(
+                        text = "Verify Checksum (SHA-256 / MD5)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = cs.primary
+                    )
+
+                    if (checksums == null && !isHashing) {
+                        OutlinedButton(
+                            onClick = {
+                                isHashing = true
+                                hashError = false
+                                coroutineScope.launch {
+                                    val computed = FileActionHelper.computeChecksums(context, dl.outputUri)
+                                    checksums = computed
+                                    hashError = computed == null
+                                    isHashing = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.VerifiedUser, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Calculate SHA-256 & MD5")
+                        }
+                    }
+
+                    if (isHashing) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Computing file hashes...", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+
+                    if (hashError) {
+                        Text(
+                            text = "Could not read file stream to compute checksums.",
+                            color = cs.error,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    checksums?.let { hashes ->
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("SHA-256", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(hashes.sha256)) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, "Copy SHA-256", modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                                Text(hashes.sha256, style = MaterialTheme.typography.labelSmall, color = cs.onSurface)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("MD5", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    IconButton(
+                                        onClick = { clipboard.setText(AnnotatedString(hashes.md5)) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, "Copy MD5", modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                                Text(hashes.md5, style = MaterialTheme.typography.labelSmall, color = cs.onSurface)
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = expectedHash,
+                            onValueChange = { expectedHash = it.trim().lowercase() },
+                            label = { Text("Compare expected SHA-256 or MD5") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (expectedHash.isNotEmpty()) {
+                            val matched = expectedHash.equals(hashes.sha256, ignoreCase = true) ||
+                                expectedHash.equals(hashes.md5, ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (matched) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (matched) cs.primary else cs.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (matched) "Checksum matches!" else "Checksum mismatch",
+                                    color = if (matched) cs.primary else cs.error,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -679,7 +778,7 @@ fun FilesScreen(
                 TextButton(onClick = {
                     onDeleteFile(target.download.id, deleteFromDevice)
                     singleDeleteTarget = null
-                }) { Text("Delete", color = palette.red) }
+                }) { Text("Delete", color = cs.error) }
             },
             dismissButton = {
                 TextButton(onClick = { singleDeleteTarget = null }) { Text("Cancel") }
@@ -710,58 +809,11 @@ fun FilesScreen(
                     selectedIds = emptySet()
                     isMultiSelect = false
                     showBatchDeleteDialog = false
-                }) { Text("Delete All", color = palette.red) }
+                }) { Text("Delete All", color = cs.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showBatchDeleteDialog = false }) { Text("Cancel") }
             }
-        )
-    }
-}
-
-@Composable
-private fun FilesHeaderButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color,
-    bgColor: Color,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val palette = LocalVeloPalette.current
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .applePressScale()
-            .clip(CircleShape)
-            .background(bgColor)
-            .border(0.5.dp, palette.divider, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
-    }
-}
-
-@Composable
-private fun FileCategoryChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalVeloPalette.current
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) palette.blue else palette.card)
-            .border(0.5.dp, if (selected) palette.blue else palette.divider, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 6.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.White else palette.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
         )
     }
 }
@@ -772,78 +824,71 @@ private fun FileListCard(
     isMultiSelect: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     val dl = item.download
     val sizeBytes = maxOf(dl.totalBytes, dl.downloadedBytes)
 
-    Row(
-        modifier = Modifier
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainerLow
+        ),
+        border = if (selected) BorderStroke(1.5.dp, cs.primary) else null,
+        modifier = modifier
             .fillMaxWidth()
-            .applePressScale()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.card)
-            .border(
-                width = if (selected) 1.6.dp else 0.6.dp,
-                color = if (selected) palette.blue else palette.divider,
-                shape = RoundedCornerShape(20.dp)
-            )
+            .m3PressScale()
             .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (isMultiSelect) {
-            Icon(
-                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = null,
-                tint = if (selected) palette.blue else palette.textTertiary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        if (!dl.thumbnailUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = dl.thumbnailUrl,
-                contentDescription = dl.fileName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-        } else {
-            CategoryBadgeIcon(category = dl.category, size = 46.dp)
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = dl.fileName,
-                color = palette.textPrimary,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${Formatters.formatBytes(sizeBytes)} • ${dl.category.label}",
-                color = palette.textSecondary,
-                style = MaterialTheme.typography.labelMedium.merge(
-                    TextStyle(fontFeatureSettings = "tnum")
-                )
-            )
-        }
-
-        if (!isMultiSelect) {
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier.size(34.dp)
-            ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isMultiSelect) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "File Actions",
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (selected) cs.primary else cs.onSurfaceVariant
                 )
+            }
+
+            if (!dl.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = dl.thumbnailUrl,
+                    contentDescription = dl.fileName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                CategoryAvatar(category = dl.category, size = 46.dp)
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = dl.fileName,
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${Formatters.formatBytes(sizeBytes)} • ${dl.category.label}",
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium.merge(
+                        TextStyle(fontFeatureSettings = "tnum")
+                    )
+                )
+            }
+
+            if (!isMultiSelect) {
+                IconButton(onClick = onMoreClick) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "File Actions", tint = cs.onSurfaceVariant)
+                }
             }
         }
     }
@@ -855,91 +900,85 @@ private fun FileGridCard(
     isMultiSelect: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     val dl = item.download
     val sizeBytes = maxOf(dl.totalBytes, dl.downloadedBytes)
 
-    Column(
-        modifier = Modifier
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainerLow
+        ),
+        border = if (selected) BorderStroke(1.5.dp, cs.primary) else null,
+        modifier = modifier
             .fillMaxWidth()
-            .applePressScale()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.card)
-            .border(
-                width = if (selected) 1.6.dp else 0.6.dp,
-                color = if (selected) palette.blue else palette.divider,
-                shape = RoundedCornerShape(20.dp)
-            )
+            .m3PressScale()
             .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (!dl.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = dl.thumbnailUrl,
-                    contentDescription = dl.fileName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-            } else {
-                CategoryBadgeIcon(category = dl.category, size = 48.dp)
-            }
-
-            if (isMultiSelect) {
-                Icon(
-                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (selected) palette.blue else palette.textTertiary,
-                    modifier = Modifier.size(22.dp)
-                )
-            } else {
-                IconButton(
-                    onClick = onMoreClick,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Actions",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(18.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                if (!dl.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = dl.thumbnailUrl,
+                        contentDescription = dl.fileName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
                     )
+                } else {
+                    CategoryAvatar(category = dl.category, size = 48.dp)
+                }
+
+                if (isMultiSelect) {
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (selected) cs.primary else cs.onSurfaceVariant
+                    )
+                } else {
+                    IconButton(onClick = onMoreClick, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Actions", tint = cs.onSurfaceVariant)
+                    }
                 }
             }
-        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = dl.fileName,
-                color = palette.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = Formatters.formatBytes(sizeBytes),
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = dl.fileName,
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = Formatters.formatBytes(sizeBytes),
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium.merge(
+                        TextStyle(fontFeatureSettings = "tnum")
+                    )
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun InfoLine(label: String, value: String) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     Column {
-        Text(text = label, color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = value, color = palette.textPrimary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text = label, color = cs.primary, style = MaterialTheme.typography.labelSmall)
+        Text(text = value, color = cs.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

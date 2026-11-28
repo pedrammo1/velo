@@ -10,6 +10,16 @@ object Formatters {
         return URL_REGEX.find(text)?.value?.trimEnd('.', ',', ';', ')', ']')
     }
 
+    fun extractAllHttpUrls(text: String?): List<String> {
+        if (text.isNullOrBlank()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        URL_REGEX.findAll(text).forEach { match ->
+            val cleaned = match.value.trimEnd('.', ',', ';', ')', ']')
+            if (cleaned.isNotBlank()) seen.add(cleaned)
+        }
+        return seen.toList()
+    }
+
     fun formatBytes(bytes: Long): String {
         if (bytes < 0L) return "Unknown"
         if (bytes < 1024L) return "$bytes B"

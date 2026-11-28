@@ -3,70 +3,86 @@ package dev.velo.downloader.ui.settings
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SdCard
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.velo.downloader.BuildConfig
+import dev.velo.downloader.data.prefs.ProxyType
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.engine.StoragePathFormatter
 import dev.velo.downloader.engine.StorageVolumeHelper
 import dev.velo.downloader.ui.common.Formatters
-import dev.velo.downloader.ui.theme.AppleGroupedSection
-import dev.velo.downloader.ui.theme.AppleSectionDivider
-import dev.velo.downloader.ui.theme.AppleSegmentedControl
-import dev.velo.downloader.ui.theme.AppleSettingsRow
-import dev.velo.downloader.ui.theme.AppleSwitch
-import dev.velo.downloader.ui.theme.LocalVeloPalette
+import dev.velo.downloader.ui.theme.M3SettingsCard
+import dev.velo.downloader.ui.theme.M3SettingsDivider
+import dev.velo.downloader.ui.theme.M3SettingsItem
+import dev.velo.downloader.ui.theme.M3Switch
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: VeloSettings,
-    hazeState: HazeState,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onAmoledBlackChange: (Boolean) -> Unit,
     onDefaultSegmentsChange: (Int) -> Unit,
     onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
@@ -75,10 +91,15 @@ fun SettingsScreen(
     onAutoCategorizeChange: (Boolean) -> Unit,
     onCustomFolderChange: (String?, String?) -> Unit,
     onSdCardFolderChange: (String?, String?) -> Unit,
-    onPreferSdCardChange: (Boolean) -> Unit
+    onPreferSdCardChange: (Boolean) -> Unit,
+    onSearchEngineChange: (SearchEngine) -> Unit,
+    onBrowserForceDarkChange: (Boolean) -> Unit,
+    onProxyConfigChange: (Boolean, ProxyType, String, Int) -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     val volumes = remember { StorageVolumeHelper.getAvailableVolumes(context) }
     val internalVol = remember(volumes) { volumes.firstOrNull { it.isPrimary } }
     val sdVol = remember(volumes) { volumes.firstOrNull { !it.isPrimary } }
@@ -93,8 +114,7 @@ fun SettingsScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             }
-            val label = StoragePathFormatter.formatTreeUri(uri)
-            onCustomFolderChange(uri.toString(), label)
+            onCustomFolderChange(uri.toString(), StoragePathFormatter.formatTreeUri(uri))
         }
     }
 
@@ -110,74 +130,103 @@ fun SettingsScreen(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
                 }
-                val label = StoragePathFormatter.formatTreeUri(uri)
-                onSdCardFolderChange(uri.toString(), label)
+                onSdCardFolderChange(uri.toString(), StoragePathFormatter.formatTreeUri(uri))
             }
         }
     }
 
-    Box(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas)
-    ) {
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            LargeTopAppBar(
+                title = { Text("Settings") },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = cs.background,
+                    scrolledContainerColor = cs.surfaceContainer
+                )
+            )
+        }
+    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 112.dp
-            ),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            item {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = palette.textPrimary
-                    )
-                }
-            }
-
             // Appearance
             item {
-                AppleGroupedSection(title = "Appearance") {
-                    AppleSettingsRow(
+                M3SettingsCard(title = "Appearance") {
+                    M3SettingsItem(
                         icon = Icons.Rounded.DarkMode,
-                        iconTint = palette.indigo,
                         title = "Theme",
-                        trailing = {}
+                        iconContainerColor = cs.primaryContainer,
+                        iconTint = cs.onPrimaryContainer
                     )
-                    Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-                        AppleSegmentedControl(
-                            options = listOf("Auto", "Light", "Dark"),
-                            selectedIndex = ThemeMode.entries.indexOf(settings.themeMode),
-                            onSelect = { idx -> onThemeModeChange(ThemeMode.entries[idx]) }
+                    val themes = listOf("Auto", "Light", "Dark")
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                    ) {
+                        themes.forEachIndexed { idx, label ->
+                            SegmentedButton(
+                                selected = ThemeMode.entries.indexOf(settings.themeMode) == idx,
+                                onClick = { onThemeModeChange(ThemeMode.entries[idx]) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, themes.size),
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        M3SettingsDivider()
+                        M3SettingsItem(
+                            icon = Icons.Rounded.Palette,
+                            title = "Dynamic Color (Material You)",
+                            subtitle = "Match system wallpaper palette",
+                            iconContainerColor = cs.tertiaryContainer,
+                            iconTint = cs.onTertiaryContainer,
+                            trailing = {
+                                M3Switch(checked = settings.dynamicColor, onCheckedChange = onDynamicColorChange)
+                            }
                         )
                     }
+
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Contrast,
+                        title = "AMOLED Pure Black",
+                        subtitle = "True black background in dark mode",
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
+                        trailing = {
+                            M3Switch(checked = settings.amoledBlack, onCheckedChange = onAmoledBlackChange)
+                        }
+                    )
                 }
             }
 
             // Download Engine
             item {
-                AppleGroupedSection(
+                M3SettingsCard(
                     title = "Download Engine",
                     footer = "Multi-segment splitting uses HTTP Range requests to accelerate supported servers."
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        AppleSettingsRow(
+                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                        M3SettingsItem(
                             icon = Icons.Rounded.Bolt,
-                            iconTint = palette.blue,
                             title = "Default Connections",
                             subtitle = "${settings.defaultSegmentCount} parallel threads per file",
                             trailing = {
                                 Text(
                                     text = "${settings.defaultSegmentCount}x",
-                                    color = palette.blue,
+                                    color = cs.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -187,22 +236,23 @@ fun SettingsScreen(
                             onValueChange = { onDefaultSegmentsChange(it.roundToInt()) },
                             valueRange = 1f..16f,
                             steps = 14,
-                            colors = SliderDefaults.colors(thumbColor = palette.blue, activeTrackColor = palette.blue)
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
 
-                    AppleSectionDivider()
+                    M3SettingsDivider()
 
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        AppleSettingsRow(
+                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                        M3SettingsItem(
                             icon = Icons.Rounded.Layers,
-                            iconTint = palette.purple,
                             title = "Simultaneous Downloads",
                             subtitle = "Active queue slots",
+                            iconContainerColor = cs.tertiaryContainer,
+                            iconTint = cs.onTertiaryContainer,
                             trailing = {
                                 Text(
                                     text = "${settings.maxConcurrentDownloads}",
-                                    color = palette.purple,
+                                    color = cs.tertiary,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -212,34 +262,30 @@ fun SettingsScreen(
                             onValueChange = { onMaxConcurrentChange(it.roundToInt()) },
                             valueRange = 1f..6f,
                             steps = 4,
-                            colors = SliderDefaults.colors(thumbColor = palette.purple, activeTrackColor = palette.purple)
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
 
-                    AppleSectionDivider()
+                    M3SettingsDivider()
 
-                    AppleSettingsRow(
+                    M3SettingsItem(
                         icon = Icons.Rounded.Wifi,
-                        iconTint = palette.green,
                         title = "Wi-Fi Only",
                         subtitle = "Pause queue on cellular data",
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
                         trailing = {
-                            AppleSwitch(
-                                checked = settings.wifiOnly,
-                                onCheckedChange = onWifiOnlyChange
-                            )
+                            M3Switch(checked = settings.wifiOnly, onCheckedChange = onWifiOnlyChange)
                         }
                     )
 
-                    AppleSectionDivider()
+                    M3SettingsDivider()
 
-                    Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                        AppleSettingsRow(
+                    Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                        M3SettingsItem(
                             icon = Icons.Rounded.Speed,
-                            iconTint = palette.orange,
                             title = "Global Speed Limit",
-                            subtitle = if (settings.speedLimitKbps == 0) "Unlimited" else "${settings.speedLimitKbps} KB/s",
-                            trailing = {}
+                            subtitle = if (settings.speedLimitKbps == 0) "Unlimited" else "${settings.speedLimitKbps} KB/s"
                         )
                         val presets = listOf(
                             0 to "Unlimited",
@@ -253,25 +299,15 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             presets.forEach { (kbps, label) ->
-                                val active = settings.speedLimitKbps == kbps
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) palette.orange else palette.cardElevated)
-                                        .clickable { onSpeedLimitChange(kbps) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (active) Color.White else palette.textPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
+                                FilterChip(
+                                    selected = settings.speedLimitKbps == kbps,
+                                    onClick = { onSpeedLimitChange(kbps) },
+                                    label = { Text(label) }
+                                )
                             }
                         }
                     }
@@ -289,126 +325,245 @@ fun SettingsScreen(
                     activeInternalLabel
                 }
 
-                AppleGroupedSection(
+                M3SettingsCard(
                     title = "Storage",
                     footer = "Choose between Internal Storage and SD Card, or pick any custom folder."
                 ) {
                     if (sdVol != null) {
-                        AppleSettingsRow(
+                        M3SettingsItem(
                             icon = if (settings.preferSdCard) Icons.Rounded.SdCard else Icons.Rounded.PhoneAndroid,
-                            iconTint = if (settings.preferSdCard) palette.green else palette.blue,
                             title = "Default Storage",
                             subtitle = if (settings.preferSdCard) {
                                 "SD Card (${Formatters.formatBytes(sdVol.freeBytes)} free)"
                             } else {
                                 "Internal (${internalVol?.let { Formatters.formatBytes(it.freeBytes) } ?: "Ready"} free)"
-                            },
-                            trailing = {}
+                            }
                         )
-                        Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
-                            AppleSegmentedControl(
-                                options = listOf("Internal", "SD Card"),
-                                selectedIndex = if (settings.preferSdCard) 1 else 0,
-                                onSelect = { idx ->
-                                    val wantSd = idx == 1
-                                    if (wantSd && settings.sdCardTreeUri.isNullOrBlank()) {
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        ) {
+                            SegmentedButton(
+                                selected = !settings.preferSdCard,
+                                onClick = { onPreferSdCardChange(false) },
+                                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                label = { Text("Internal") }
+                            )
+                            SegmentedButton(
+                                selected = settings.preferSdCard,
+                                onClick = {
+                                    if (settings.sdCardTreeUri.isNullOrBlank()) {
                                         sdCardPicker.launch(
                                             StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol)
                                         )
                                     }
-                                    onPreferSdCardChange(wantSd)
-                                }
+                                    onPreferSdCardChange(true)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                label = { Text("SD Card") }
                             )
                         }
-                        AppleSectionDivider()
+                        M3SettingsDivider()
                     }
 
-                    AppleSettingsRow(
+                    M3SettingsItem(
                         icon = Icons.Rounded.Folder,
-                        iconTint = palette.blue,
                         title = "Internal Download Folder",
                         subtitle = activeInternalLabel,
                         onClick = { folderPicker.launch(null) },
                         trailing = {
-                            Text(
-                                text = "Change",
-                                color = palette.blue,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
+                            Text("Change", color = cs.primary, fontWeight = FontWeight.SemiBold)
                         }
                     )
 
                     if (sdVol != null || !settings.sdCardTreeUri.isNullOrBlank()) {
-                        AppleSectionDivider()
-                        AppleSettingsRow(
+                        M3SettingsDivider()
+                        M3SettingsItem(
                             icon = Icons.Rounded.SdCard,
-                            iconTint = palette.green,
                             title = "SD Card Folder",
                             subtitle = activeSdLabel,
+                            iconContainerColor = cs.secondaryContainer,
+                            iconTint = cs.onSecondaryContainer,
                             onClick = {
-                                sdCardPicker.launch(
-                                    StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol)
-                                )
+                                sdCardPicker.launch(StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol))
                             },
                             trailing = {
                                 Text(
                                     text = if (settings.sdCardTreeUri.isNullOrBlank()) "Select" else "Change",
-                                    color = palette.green,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
+                                    color = cs.primary,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         )
                     }
 
                     if (!settings.customDownloadTreeUri.isNullOrBlank()) {
-                        AppleSectionDivider()
-                        AppleSettingsRow(
+                        M3SettingsDivider()
+                        M3SettingsItem(
                             icon = Icons.Rounded.RestartAlt,
-                            iconTint = palette.orange,
                             title = "Reset Internal Folder",
                             subtitle = "Downloads/${settings.defaultDownloadFolder}",
+                            iconContainerColor = cs.errorContainer,
+                            iconTint = cs.onErrorContainer,
                             onClick = { onCustomFolderChange(null, null) },
                             trailing = {
-                                Text(
-                                    text = "Reset",
-                                    color = palette.orange,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
-                                )
+                                Text("Reset", color = cs.error, fontWeight = FontWeight.SemiBold)
                             }
                         )
                     }
-                    AppleSectionDivider()
-                    AppleSettingsRow(
+
+                    M3SettingsDivider()
+                    M3SettingsItem(
                         icon = Icons.Rounded.FolderCopy,
-                        iconTint = palette.pink,
                         title = "Auto-Categorize Downloads",
                         subtitle = "Sort into $activeTargetLabel/<Type>",
+                        iconContainerColor = cs.tertiaryContainer,
+                        iconTint = cs.onTertiaryContainer,
                         trailing = {
-                            AppleSwitch(
-                                checked = settings.autoCategorize,
-                                onCheckedChange = onAutoCategorizeChange
-                            )
+                            M3Switch(checked = settings.autoCategorize, onCheckedChange = onAutoCategorizeChange)
                         }
                     )
                 }
             }
 
+            // Browser Preferences
+            item {
+                M3SettingsCard(
+                    title = "Browser",
+                    footer = "Search engine & dark-page rendering apply live in Velo Browser."
+                ) {
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Search,
+                        title = "Search Engine",
+                        subtitle = settings.searchEngine.label
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SearchEngine.entries.forEach { engine ->
+                            val selected = engine == settings.searchEngine
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSearchEngineChange(engine) },
+                                label = { Text(engine.label) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Rounded.Check, null) }
+                                } else null
+                            )
+                        }
+                    }
+
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Public,
+                        title = "Force Dark Web Pages",
+                        subtitle = "Match web page brightness with dark mode",
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
+                        trailing = {
+                            M3Switch(checked = settings.browserForceDark, onCheckedChange = onBrowserForceDarkChange)
+                        }
+                    )
+                }
+            }
+
+            // Network & Custom Proxy
+            item {
+                var proxyHostInput by remember(settings.proxyHost) { mutableStateOf(settings.proxyHost) }
+                var proxyPortInput by remember(settings.proxyPort) { mutableStateOf(settings.proxyPort.toString()) }
+                var selectedProxyType by remember(settings.proxyType) { mutableStateOf(settings.proxyType) }
+
+                M3SettingsCard(
+                    title = "Network & Proxy",
+                    footer = "Routes Multi-Segment downloads, OkHttp requests, and yt-dlp via HTTP or SOCKS5 proxy."
+                ) {
+                    M3SettingsItem(
+                        icon = Icons.Rounded.VpnKey,
+                        title = "Enable Custom Proxy",
+                        subtitle = if (settings.proxyEnabled && settings.proxyHost.isNotBlank()) {
+                            "${settings.proxyType.label} • ${settings.proxyHost}:${settings.proxyPort}"
+                        } else {
+                            "Direct connection"
+                        },
+                        iconContainerColor = cs.tertiaryContainer,
+                        iconTint = cs.onTertiaryContainer,
+                        trailing = {
+                            M3Switch(
+                                checked = settings.proxyEnabled,
+                                onCheckedChange = { enabled ->
+                                    val port = proxyPortInput.toIntOrNull()?.coerceIn(1, 65535) ?: 1080
+                                    onProxyConfigChange(enabled, selectedProxyType, proxyHostInput, port)
+                                }
+                            )
+                        }
+                    )
+
+                    M3SettingsDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            ProxyType.entries.forEachIndexed { idx, type ->
+                                SegmentedButton(
+                                    selected = selectedProxyType == type,
+                                    onClick = { selectedProxyType = type },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, ProxyType.entries.size),
+                                    label = { Text(type.label) }
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = proxyHostInput,
+                                onValueChange = { proxyHostInput = it },
+                                label = { Text("Host / IP") },
+                                placeholder = { Text("127.0.0.1") },
+                                singleLine = true,
+                                modifier = Modifier.weight(2f)
+                            )
+                            OutlinedTextField(
+                                value = proxyPortInput,
+                                onValueChange = { value ->
+                                    proxyPortInput = value.filter { it.isDigit() }.take(5)
+                                },
+                                label = { Text("Port") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val port = proxyPortInput.toIntOrNull()?.coerceIn(1, 65535) ?: 1080
+                                onProxyConfigChange(settings.proxyEnabled, selectedProxyType, proxyHostInput, port)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Apply Proxy Settings")
+                        }
+                    }
+                }
+            }
+
             // Smart Features
             item {
-                AppleGroupedSection(title = "Smart Features") {
-                    AppleSettingsRow(
+                M3SettingsCard(title = "Smart Features") {
+                    M3SettingsItem(
                         icon = Icons.Rounded.ContentPaste,
-                        iconTint = palette.aqua,
                         title = "Clipboard Link Detector",
                         subtitle = "Offer quick download when copying URLs",
                         trailing = {
-                            AppleSwitch(
-                                checked = settings.clipboardMonitorEnabled,
-                                onCheckedChange = onClipboardMonitorChange
-                            )
+                            M3Switch(checked = settings.clipboardMonitorEnabled, onCheckedChange = onClipboardMonitorChange)
                         }
                     )
                 }
@@ -416,26 +571,19 @@ fun SettingsScreen(
 
             // About
             item {
-                AppleGroupedSection(title = "About Velo") {
-                    AppleSettingsRow(
+                M3SettingsCard(title = "About Velo") {
+                    M3SettingsItem(
                         icon = Icons.Rounded.Info,
-                        iconTint = palette.textSecondary,
                         title = "Velo Download Manager",
-                        subtitle = "Version ${BuildConfig.VERSION_NAME} • Kotlin Multi-Segment Engine",
+                        subtitle = "Version ${BuildConfig.VERSION_NAME} • Material 3 + Multi-Segment Engine",
+                        iconContainerColor = cs.surfaceContainerHighest,
+                        iconTint = cs.onSurfaceVariant,
                         onClick = {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/pedrammo1/velo")
-                            )
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pedrammo1/velo"))
                             runCatching { context.startActivity(intent) }
                         },
                         trailing = {
-                            Text(
-                                text = "GitHub",
-                                color = palette.blue,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
+                            Text("GitHub", color = cs.primary, fontWeight = FontWeight.SemiBold)
                         }
                     )
                 }

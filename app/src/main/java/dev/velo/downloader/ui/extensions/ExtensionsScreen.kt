@@ -1,270 +1,312 @@
 package dev.velo.downloader.ui.extensions
 
+import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.ExtensionUiState
-import dev.velo.downloader.ui.theme.AppleSegmentedControl
-import dev.velo.downloader.ui.theme.AppleSwitch
-import dev.velo.downloader.ui.theme.LocalVeloPalette
+import dev.velo.downloader.extensions.adblock.AdBlockExtension
+import dev.velo.downloader.ui.theme.M3Switch
+import dev.velo.downloader.ui.theme.m3PressScale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExtensionsScreen(
     extensions: List<ExtensionUiState>,
-    hazeState: HazeState,
+    enabledAdBlockLists: Set<String>,
     onToggle: (String, Boolean) -> Unit,
     onChannelChange: (String, String) -> Unit,
     onAutoUpdateChange: (String, Boolean) -> Unit,
-    onUpdateNow: (String) -> Unit
+    onUpdateNow: (String) -> Unit,
+    onToggleAdBlockList: (String) -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val enabledCount = extensions.count { it.entity.enabled }
 
-    Box(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas)
-    ) {
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            LargeTopAppBar(
+                title = {
+                    Column {
+                        Text("Extensions")
+                        Text(
+                            text = "$enabledCount of ${extensions.size} modular engines active",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = cs.background,
+                    scrolledContainerColor = cs.surfaceContainer
+                )
+            )
+        }
+    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 112.dp
-            ),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Text(
-                        text = "Extensions",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "$enabledCount of ${extensions.size} modular engines active",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-            }
-
             items(extensions, key = { it.descriptor.id }) { state ->
                 ExtensionCard(
                     state = state,
+                    enabledAdBlockLists = enabledAdBlockLists,
                     onToggle = { enabled -> onToggle(state.descriptor.id, enabled) },
                     onChannelChange = { ch -> onChannelChange(state.descriptor.id, ch) },
                     onAutoUpdateChange = { auto -> onAutoUpdateChange(state.descriptor.id, auto) },
-                    onUpdateNow = { onUpdateNow(state.descriptor.id) }
+                    onUpdateNow = { onUpdateNow(state.descriptor.id) },
+                    onToggleAdBlockList = onToggleAdBlockList,
+                    modifier = Modifier.animateItem()
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExtensionCard(
     state: ExtensionUiState,
+    enabledAdBlockLists: Set<String>,
     onToggle: (Boolean) -> Unit,
     onChannelChange: (String) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
-    onUpdateNow: () -> Unit
+    onUpdateNow: () -> Unit,
+    onToggleAdBlockList: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     val desc = state.descriptor
     val entity = state.entity
 
-    val (icon, accentColor) = when (desc.id) {
-        ExtensionIds.YT_DLP -> Icons.Rounded.AutoAwesome to palette.purple
-        ExtensionIds.ADBLOCK -> Icons.Rounded.Shield to palette.green
-        else -> Icons.Rounded.Radar to palette.aqua
+    val (icon, containerColor, contentColor) = when (desc.id) {
+        ExtensionIds.YT_DLP -> Triple(Icons.Rounded.AutoAwesome, cs.tertiaryContainer, cs.onTertiaryContainer)
+        ExtensionIds.ADBLOCK -> Triple(Icons.Rounded.Shield, cs.secondaryContainer, cs.onSecondaryContainer)
+        else -> Triple(Icons.Rounded.Radar, cs.primaryContainer, cs.onPrimaryContainer)
     }
 
-    Column(
-        modifier = Modifier
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        modifier = modifier
             .fillMaxWidth()
+            .m3PressScale()
             .animateContentSize(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .clip(RoundedCornerShape(24.dp))
-            .background(palette.card)
-            .border(0.6.dp, palette.divider, RoundedCornerShape(24.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.linearGradient(listOf(accentColor, accentColor.copy(alpha = 0.72f)))
-                    ),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(icon, contentDescription = desc.title, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(containerColor),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = desc.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.14f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    Icon(icon, contentDescription = desc.title, tint = contentColor, modifier = Modifier.size(26.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = desc.badge,
-                            color = accentColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = desc.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cs.onSurface
+                        )
+                        Badge(containerColor = containerColor, contentColor = contentColor) {
+                            Text(desc.badge)
+                        }
+                    }
+                    Text(
+                        text = desc.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+
+                if (state.isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                } else {
+                    M3Switch(checked = entity.enabled, onCheckedChange = onToggle)
+                }
+            }
+
+            val updatedSuffix = if (entity.lastUpdatedMillis > 0L) {
+                val rel = DateUtils.getRelativeTimeSpanString(
+                    entity.lastUpdatedMillis,
+                    System.currentTimeMillis(),
+                    DateUtils.MINUTE_IN_MILLIS
+                )
+                " • Updated $rel"
+            } else {
+                ""
+            }
+
+            val metaText = when (desc.id) {
+                ExtensionIds.YT_DLP ->
+                    "Version: ${entity.installedVersion ?: "Not initialized yet"} • FFmpeg included$updatedSuffix"
+                ExtensionIds.ADBLOCK ->
+                    "${entity.ruleCount} active AdGuard & cosmetic rules$updatedSuffix"
+                else -> "Formats: MP4, M3U8, MPD, MP3, PDF, ZIP, APK"
+            }
+            Text(
+                text = metaText,
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurfaceVariant
+            )
+
+            state.statusMessage?.let { msg ->
+                val isError = msg.contains("failed", ignoreCase = true)
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isError) cs.error else cs.primary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (desc.id == ExtensionIds.YT_DLP && entity.enabled) {
+                val channels = listOf("STABLE", "NIGHTLY")
+                val channelLabels = listOf("Stable", "Nightly")
+                val selectedIdx = channels.indexOf(entity.channel.uppercase()).coerceAtLeast(0)
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    channelLabels.forEachIndexed { idx, label ->
+                        SegmentedButton(
+                            selected = idx == selectedIdx,
+                            onClick = { onChannelChange(channels[idx]) },
+                            shape = SegmentedButtonDefaults.itemShape(idx, channelLabels.size),
+                            label = { Text(label) }
                         )
                     }
                 }
-                Text(
-                    text = desc.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
             }
 
-            if (state.isBusy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(26.dp),
-                    strokeWidth = 2.5.dp,
-                    color = accentColor
-                )
-            } else {
-                AppleSwitch(
-                    checked = entity.enabled,
-                    onCheckedChange = onToggle
-                )
-            }
-        }
-
-        // Metadata / Version strip
-        val metaText = when (desc.id) {
-            ExtensionIds.YT_DLP -> "Version: ${entity.installedVersion ?: "Not initialized yet"} • Includes FFmpeg"
-            ExtensionIds.ADBLOCK -> "${entity.ruleCount} active domain & pattern rules"
-            else -> "Formats: MP4, M3U8, MPD, MP3, PDF, ZIP, APK"
-        }
-        Text(
-            text = metaText,
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.textSecondary
-        )
-
-        state.statusMessage?.let { msg ->
-            val isError = msg.contains("failed", ignoreCase = true)
-            Text(
-                text = msg,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isError) palette.red else accentColor,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        if (desc.id == ExtensionIds.YT_DLP && entity.enabled) {
-            val channels = listOf("STABLE", "NIGHTLY")
-            AppleSegmentedControl(
-                options = listOf("Stable", "Nightly"),
-                selectedIndex = channels.indexOf(entity.channel.uppercase()).coerceAtLeast(0),
-                onSelect = { idx -> onChannelChange(channels[idx]) }
-            )
-        }
-
-        if (desc.supportsOnlineUpdate && entity.enabled) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppleSwitch(
-                        checked = entity.autoUpdate,
-                        onCheckedChange = onAutoUpdateChange
-                    )
+            if (desc.id == ExtensionIds.ADBLOCK && entity.enabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Auto-update",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textPrimary
+                        text = "Active AdGuard & Filter Lists",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.primary,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AdBlockExtension.FILTER_SOURCES.forEach { source ->
+                            val selected = source.id in enabledAdBlockLists
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onToggleAdBlockList(source.id) },
+                                label = { Text(source.name) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                                } else null
+                            )
+                        }
+                    }
                 }
+            }
 
-                Button(
-                    onClick = onUpdateNow,
-                    enabled = !state.isBusy,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    modifier = Modifier.height(38.dp)
+            if (desc.supportsOnlineUpdate && entity.enabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.CloudSync, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Update Now", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        M3Switch(checked = entity.autoUpdate, onCheckedChange = onAutoUpdateChange)
+                        Text(
+                            text = "Auto-update",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurface
+                        )
+                    }
+
+                    Button(
+                        onClick = onUpdateNow,
+                        enabled = !state.isBusy
+                    ) {
+                        Icon(Icons.Rounded.CloudSync, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Update Now")
+                    }
                 }
             }
         }

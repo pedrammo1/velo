@@ -1,10 +1,11 @@
 package dev.velo.downloader.ui.browser
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,16 +29,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -46,12 +53,21 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,31 +78,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.chrisbanes.haze.HazeState
 import dev.velo.downloader.data.db.BookmarkEntity
 import dev.velo.downloader.data.db.HistoryEntity
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.extensions.sniffer.SniffedMedia
-import dev.velo.downloader.ui.theme.AnimatedAuroraBackground
-import dev.velo.downloader.ui.theme.AppleGroupedSection
-import dev.velo.downloader.ui.theme.AppleSectionDivider
-import dev.velo.downloader.ui.theme.AppleSettingsRow
-import dev.velo.downloader.ui.theme.AppleSwitch
-import dev.velo.downloader.ui.theme.LiquidGlassSurface
-import dev.velo.downloader.ui.theme.LocalVeloPalette
-import dev.velo.downloader.ui.theme.applePressScale
+import dev.velo.downloader.ui.theme.M3SettingsCard
+import dev.velo.downloader.ui.theme.M3SettingsDivider
+import dev.velo.downloader.ui.theme.M3SettingsItem
+import dev.velo.downloader.ui.theme.M3Switch
+import dev.velo.downloader.ui.theme.m3PressScale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowserStartPage(
     blockedCount: Long,
+    ruleCount: Int,
     adBlockEnabled: Boolean,
     isPrivate: Boolean,
+    searchEngine: SearchEngine,
     bookmarks: List<BookmarkEntity>,
     history: List<HistoryEntity>,
     onFocusSearch: () -> Unit,
@@ -96,188 +111,169 @@ fun BrowserStartPage(
     onDeleteBookmark: (Long) -> Unit,
     onClearHistory: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
     var bookmarkToDelete by remember { mutableStateOf<BookmarkEntity?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedAuroraBackground()
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(top = 74.dp, bottom = 156.dp, start = 18.dp, end = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(cs.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Column {
+                Text(
+                    text = if (isPrivate) "Private Tab" else "Velo Browser",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = cs.onBackground
+                )
+                Text(
+                    text = if (isPrivate) {
+                        "History & third-party cookies are isolated"
+                    } else {
+                        "AdGuard Shield ($ruleCount rules) • Media Sniffer"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+            }
+            if (isPrivate) {
+                Surface(
+                    shape = CircleShape,
+                    color = cs.tertiaryContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = "Private",
+                            tint = cs.onTertiaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
+        // Material 3 Search Launcher Pill
+        Surface(
+            shape = CircleShape,
+            color = cs.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .m3PressScale()
+                .clip(CircleShape)
+                .clickable(onClick = onFocusSearch)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = cs.primary)
+                Text(
+                    text = "Search ${searchEngine.label} or enter URL...",
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
+        }
+
+        // AdGuard Privacy Report Card
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (adBlockEnabled) cs.secondaryContainer else cs.surfaceContainerLow
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .m3PressScale()
+                .clickable(onClick = onOpenPrivacyReport)
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (adBlockEnabled) cs.secondary else cs.surfaceContainerHighest,
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = if (adBlockEnabled) cs.onSecondary else cs.onSurfaceVariant
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (adBlockEnabled) "AdGuard Shield Active" else "AdGuard Shield Paused",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (adBlockEnabled) cs.onSecondaryContainer else cs.onSurface
+                    )
+                    Text(
+                        text = "$blockedCount blocked this session • $ruleCount active rules",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (adBlockEnabled) cs.onSecondaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Favorites Grid
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = if (isPrivate) "Private Browsing" else "Safari Start",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = if (isPrivate) {
-                            "History & cookies are isolated in this tab"
-                        } else {
-                            "Protected by Velo AdBlock & Media Sniffer"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-                if (isPrivate) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(palette.purple.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VisibilityOff,
-                            contentDescription = "Private",
-                            tint = palette.purple
-                        )
-                    }
-                }
-            }
-
-            // Glass search launcher pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .applePressScale()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(palette.card.copy(alpha = 0.85f))
-                    .border(0.7.dp, palette.divider, RoundedCornerShape(18.dp))
-                    .clickable(onClick = onFocusSearch)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = palette.blue,
-                    modifier = Modifier.size(20.dp)
-                )
                 Text(
-                    text = "Search Google or enter website...",
-                    color = palette.textSecondary,
-                    style = MaterialTheme.typography.bodyLarge
+                    text = "Favorites",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onBackground
                 )
-            }
-
-            // Interactive Privacy Report card
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .applePressScale()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(palette.card.copy(alpha = 0.88f))
-                    .border(0.7.dp, palette.divider, RoundedCornerShape(22.dp))
-                    .clickable(onClick = onOpenPrivacyReport)
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    if (adBlockEnabled) palette.green else palette.textTertiary,
-                                    if (adBlockEnabled) palette.aqua else palette.textSecondary
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
+                FilledTonalButton(
+                    onClick = { showAddBookmarkDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (adBlockEnabled) "Privacy Report" else "AdBlock Shield Paused",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "$blockedCount trackers & ads blocked • Tap for details",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
+                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add")
                 }
             }
 
-            // Favorites Section
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Favorites",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
+                bookmarks.chunked(3).forEach { rowItems ->
                     Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(palette.blue.copy(alpha = 0.14f))
-                            .clickable { showAddBookmarkDialog = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add Favorite",
-                            tint = palette.blue,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "Add",
-                            color = palette.blue,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    bookmarks.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowItems.forEach { bm ->
-                                val badgeColor = Color(bm.colorHex)
+                        rowItems.forEach { bm ->
+                            val badgeColor = Color(bm.colorHex)
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .m3PressScale()
+                                    .combinedClickable(
+                                        onClick = { onSelectUrl(bm.url) },
+                                        onLongClick = { bookmarkToDelete = bm }
+                                    )
+                            ) {
                                 Column(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .applePressScale()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(palette.card.copy(alpha = 0.9f))
-                                        .border(0.5.dp, palette.divider, RoundedCornerShape(18.dp))
-                                        .combinedClickable(
-                                            onClick = { onSelectUrl(bm.url) },
-                                            onLongClick = { bookmarkToDelete = bm }
-                                        )
+                                        .fillMaxWidth()
                                         .padding(vertical = 15.dp, horizontal = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -285,94 +281,84 @@ fun BrowserStartPage(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(badgeColor, badgeColor.copy(alpha = 0.72f))
-                                                )
-                                            ),
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(badgeColor.copy(alpha = 0.18f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = bm.title.take(1).uppercase(),
-                                            color = Color.White,
+                                            color = badgeColor,
                                             fontSize = 19.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Text(
                                         text = bm.title,
-                                        color = palette.textPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onSurface,
+                                        style = MaterialTheme.typography.labelMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            repeat(3 - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
+        }
 
-            // Recent History Section
-            if (history.isNotEmpty() && !isPrivate) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recent History",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        TextButton(onClick = onClearHistory) {
-                            Text("Clear", color = palette.red, fontSize = 13.sp)
-                        }
+        // Recent History
+        if (history.isNotEmpty() && !isPrivate) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Recent History",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onBackground
+                    )
+                    TextButton(onClick = onClearHistory) {
+                        Text("Clear", color = cs.error)
                     }
-                    AppleGroupedSection {
-                        val recent = history.take(6)
-                        recent.forEachIndexed { idx, entry ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectUrl(entry.url) }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = null,
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(18.dp)
+                }
+                M3SettingsCard {
+                    val recent = history.take(6)
+                    recent.forEachIndexed { idx, entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectUrl(entry.url) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.History, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    color = cs.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entry.title,
-                                        color = palette.textPrimary,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = entry.url,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 11.sp
-                                    )
-                                }
+                                Text(
+                                    text = entry.url,
+                                    color = cs.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            if (idx < recent.lastIndex) {
-                                AppleSectionDivider()
-                            }
+                        }
+                        if (idx < recent.lastIndex) {
+                            M3SettingsDivider()
                         }
                     }
                 }
@@ -388,12 +374,7 @@ fun BrowserStartPage(
             title = { Text("Add Favorite") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Title") },
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true)
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
@@ -430,7 +411,7 @@ fun BrowserStartPage(
                         onDeleteBookmark(target.id)
                         bookmarkToDelete = null
                     }
-                ) { Text("Remove", color = palette.red) }
+                ) { Text("Remove", color = cs.error) }
             },
             dismissButton = {
                 TextButton(onClick = { bookmarkToDelete = null }) { Text("Cancel") }
@@ -440,197 +421,168 @@ fun BrowserStartPage(
 }
 
 @Composable
-fun SafariTabGridOverlay(
+fun BrowserTabGridOverlay(
     tabs: List<BrowserTab>,
     activeTabId: String,
-    hazeState: HazeState,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (Boolean) -> Unit,
     onDone: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
 
-    Box(
+    Surface(
+        color = cs.background,
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas.copy(alpha = 0.96f))
             .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${tabs.size} ${if (tabs.size == 1) "Tab" else "Tabs"}",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = palette.textPrimary
-                )
-                TextButton(onClick = onDone) {
-                    Text("Done", color = palette.blue, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
-            }
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(tabs, key = { it.id }) { tab ->
-                    val isSelected = tab.id == activeTabId
-                    val borderColor = when {
-                        isSelected && tab.isPrivate -> palette.purple
-                        isSelected -> palette.blue
-                        else -> palette.divider
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${tabs.size} ${if (tabs.size == 1) "Tab" else "Tabs"}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = cs.onBackground
+                    )
+                    FilledTonalButton(onClick = onDone) {
+                        Text("Done")
                     }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(172.dp)
-                            .applePressScale()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(palette.card)
-                            .border(
-                                width = if (isSelected) 2.dp else 0.7.dp,
-                                color = borderColor,
-                                shape = RoundedCornerShape(22.dp)
-                            )
-                            .clickable { onSelectTab(tab.id) }
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(tabs, key = { it.id }) { tab ->
+                        val isSelected = tab.id == activeTabId
+                        val border = when {
+                            isSelected && tab.isPrivate -> BorderStroke(2.dp, cs.tertiary)
+                            isSelected -> BorderStroke(2.dp, cs.primary)
+                            else -> null
+                        }
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                            border = border,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(168.dp)
+                                .m3PressScale()
+                                .clickable { onSelectTab(tab.id) }
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = if (tab.isPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = if (tab.isPrivate) palette.purple else palette.blue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = BrowserViewModel.extractDomainLabel(tab.url),
-                                    color = palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Box(
+                            Column(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.segmentedTrack)
-                                    .clickable { onCloseTab(tab.id) },
-                                contentAlignment = Alignment.Center
+                                    .fillMaxSize()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close Tab",
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (tab.isPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = if (tab.isPrivate) cs.tertiary else cs.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = BrowserViewModel.extractDomainLabel(tab.url),
+                                            color = cs.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onCloseTab(tab.id) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Close Tab",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = tab.title,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = if (tab.isStartPage) "Velo Safari Start" else tab.url,
-                                color = palette.textTertiary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp
-                            )
-                        }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = tab.title,
+                                        color = cs.onSurface,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (tab.isStartPage) "Velo Start Page" else tab.url,
+                                        color = cs.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (tab.isPrivate) {
-                                Text(
-                                    text = "Private",
-                                    color = palette.purple,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (tab.desktopMode) {
-                                Text(
-                                    text = "Desktop",
-                                    color = palette.aqua,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (tab.isPrivate) {
+                                        Badge(containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) {
+                                            Text("Private")
+                                        }
+                                    }
+                                    if (tab.desktopMode) {
+                                        Badge(containerColor = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
+                                            Text("Desktop")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Bottom Liquid Glass Tab Controls
-        LiquidGlassSurface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 24.dp, vertical = 18.dp)
-                .height(56.dp),
-            hazeState = hazeState,
-            shape = CircleShape,
-            blurRadius = 24.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            Surface(
+                shape = CircleShape,
+                color = cs.surfaceContainerHighest,
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { onNewTab(false) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, null, tint = palette.blue, modifier = Modifier.size(20.dp))
-                    Text("New Tab", color = palette.blue, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                }
-
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { onNewTab(true) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Rounded.VisibilityOff, null, tint = palette.purple, modifier = Modifier.size(18.dp))
-                    Text("Private", color = palette.purple, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    FilledTonalButton(onClick = { onNewTab(false) }) {
+                        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("New Tab")
+                    }
+                    FilledTonalButton(onClick = { onNewTab(true) }) {
+                        Icon(Icons.Rounded.VisibilityOff, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Private")
+                    }
                 }
             }
         }
@@ -641,16 +593,21 @@ fun SafariTabGridOverlay(
 @Composable
 fun PrivacyReportSheet(
     adBlockEnabled: Boolean,
+    isAdBlockBusy: Boolean,
+    currentDomain: String,
+    isSiteWhitelisted: Boolean,
+    ruleCount: Int,
     blockedCount: Long,
     recentBlockedHosts: List<String>,
     onToggleAdBlock: () -> Unit,
+    onToggleSiteWhitelist: () -> Unit,
+    onUpdateFiltersNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = palette.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = cs.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -664,71 +621,94 @@ fun PrivacyReportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Privacy Report",
+                        text = "AdGuard Shield",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = palette.textPrimary
+                        color = cs.onSurface
                     )
                     Text(
-                        text = "$blockedCount ads & trackers blocked this session",
+                        text = "$blockedCount blocked • $ruleCount rules",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = palette.green
+                        color = cs.primary
                     )
                 }
-                AppleSwitch(
-                    checked = adBlockEnabled,
-                    onCheckedChange = { onToggleAdBlock() }
-                )
+                M3Switch(checked = adBlockEnabled, onCheckedChange = { onToggleAdBlock() })
+            }
+
+            if (currentDomain.isNotEmpty()) {
+                M3SettingsCard {
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Shield,
+                        title = "Block ads on $currentDomain",
+                        subtitle = if (isSiteWhitelisted) "Disabled for this site" else "Network + cosmetic hiding active",
+                        trailing = {
+                            M3Switch(
+                                checked = adBlockEnabled && !isSiteWhitelisted,
+                                onCheckedChange = { onToggleSiteWhitelist() }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Button(
+                onClick = onUpdateFiltersNow,
+                enabled = !isAdBlockBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isAdBlockBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.CloudSync, null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(if (isAdBlockBusy) "Updating AdGuard Filters..." else "Update AdGuard Filters Now")
             }
 
             if (recentBlockedHosts.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.cardElevated)
-                        .padding(16.dp)
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer)
                 ) {
                     Text(
                         text = "No blocked ad/tracker requests recorded yet in this session.",
-                        color = palette.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
             } else {
                 Text(
                     text = "Recently Blocked Domains",
                     style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary
+                    color = cs.onSurface
                 )
                 LazyColumn(
-                    modifier = Modifier.height(220.dp),
+                    modifier = Modifier.height(180.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(recentBlockedHosts) { host ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.cardElevated)
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = palette.green,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = host,
-                                color = palette.textPrimary,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Shield, null, tint = cs.primary, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = host,
+                                    color = cs.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -742,9 +722,19 @@ fun PrivacyReportSheet(
 fun BrowserMoreMenuSheet(
     tab: BrowserTab,
     isBookmarked: Boolean,
+    canGoForward: Boolean,
+    forceDarkPages: Boolean,
+    isFullscreenReading: Boolean,
+    searchEngine: SearchEngine,
+    onForward: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onDownloadPageOrMedia: () -> Unit,
     onToggleDesktop: () -> Unit,
+    onToggleForceDark: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onSelectSearchEngine: (SearchEngine) -> Unit,
     onFindInPage: () -> Unit,
+    onNewTab: () -> Unit,
     onNewPrivateTab: () -> Unit,
     onReload: () -> Unit,
     onCopyUrl: () -> Unit,
@@ -752,11 +742,197 @@ fun BrowserMoreMenuSheet(
     onClearBrowsingData: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = palette.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = cs.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = tab.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            // Chrome-style Quick Action Strip
+            if (!tab.isStartPage) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    QuickBrowserAction(
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        label = "Forward",
+                        enabled = canGoForward,
+                        onClick = { onForward(); onDismiss() }
+                    )
+                    QuickBrowserAction(
+                        icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        label = if (isBookmarked) "Saved" else "Bookmark",
+                        onClick = { onToggleBookmark(); onDismiss() }
+                    )
+                    QuickBrowserAction(
+                        icon = Icons.Rounded.Download,
+                        label = "Download",
+                        onClick = { onDownloadPageOrMedia(); onDismiss() }
+                    )
+                    QuickBrowserAction(
+                        icon = Icons.Rounded.Share,
+                        label = "Share",
+                        onClick = { onShareUrl(); onDismiss() }
+                    )
+                    QuickBrowserAction(
+                        icon = Icons.Rounded.Refresh,
+                        label = "Reload",
+                        onClick = { onReload(); onDismiss() }
+                    )
+                }
+            }
+
+            M3SettingsCard {
+                M3SettingsItem(
+                    icon = Icons.Rounded.Add,
+                    title = "New Tab",
+                    onClick = { onNewTab(); onDismiss() }
+                )
+                M3SettingsDivider()
+                M3SettingsItem(
+                    icon = Icons.Rounded.VisibilityOff,
+                    title = "New Private Tab",
+                    iconContainerColor = cs.tertiaryContainer,
+                    iconTint = cs.onTertiaryContainer,
+                    onClick = { onNewPrivateTab(); onDismiss() }
+                )
+                if (!tab.isStartPage) {
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.DesktopWindows,
+                        title = "Desktop Site",
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
+                        trailing = {
+                            M3Switch(checked = tab.desktopMode, onCheckedChange = { onToggleDesktop(); onDismiss() })
+                        }
+                    )
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Fullscreen,
+                        title = "Fullscreen Reading",
+                        trailing = {
+                            M3Switch(checked = isFullscreenReading, onCheckedChange = { onToggleFullscreen(); onDismiss() })
+                        }
+                    )
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.FindInPage,
+                        title = "Find on Page",
+                        onClick = { onFindInPage(); onDismiss() }
+                    )
+                }
+                M3SettingsDivider()
+                M3SettingsItem(
+                    icon = Icons.Rounded.DarkMode,
+                    title = "Force Dark Web Pages",
+                    subtitle = "Matches app dark mode automatically",
+                    trailing = {
+                        M3Switch(checked = forceDarkPages, onCheckedChange = { onToggleForceDark() })
+                    }
+                )
+            }
+
+            // Search Engine Picker
+            M3SettingsCard(title = "Search Engine") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SearchEngine.entries.forEach { engine ->
+                        val selected = engine == searchEngine
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectSearchEngine(engine) },
+                            label = { Text(engine.label) },
+                            leadingIcon = if (selected) {
+                                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+                }
+            }
+
+            M3SettingsCard {
+                if (!tab.isStartPage) {
+                    M3SettingsItem(
+                        icon = Icons.Rounded.ContentCopy,
+                        title = "Copy Link",
+                        onClick = { onCopyUrl(); onDismiss() }
+                    )
+                    M3SettingsDivider()
+                }
+                M3SettingsItem(
+                    icon = Icons.Rounded.DeleteSweep,
+                    title = "Clear Cache, Cookies & History",
+                    iconContainerColor = cs.errorContainer,
+                    iconTint = cs.onErrorContainer,
+                    onClick = { onClearBrowsingData(); onDismiss() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickBrowserAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        FilledTonalIconButton(onClick = onClick, enabled = enabled) {
+            Icon(icon, contentDescription = label)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserContextMenuSheet(
+    target: BrowserContextMenuTarget,
+    onDownloadLink: (String) -> Unit,
+    onOpenNewTab: (url: String, isPrivate: Boolean) -> Unit,
+    onCopyUrl: (String) -> Unit,
+    onShareUrl: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val primaryUrl = target.linkUrl ?: target.imageUrl ?: return
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -766,87 +942,57 @@ fun BrowserMoreMenuSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = tab.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.textPrimary,
-                maxLines = 1,
+                text = primaryUrl,
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurfaceVariant,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
 
-            AppleGroupedSection {
-                if (!tab.isStartPage) {
-                    AppleSettingsRow(
-                        icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        iconTint = palette.orange,
-                        title = if (isBookmarked) "Remove from Favorites" else "Add to Favorites",
-                        onClick = { onToggleBookmark(); onDismiss() },
-                        trailing = {}
+            M3SettingsCard {
+                target.linkUrl?.let { link ->
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Download,
+                        title = "Download Link with Velo",
+                        onClick = { onDownloadLink(link); onDismiss() }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.DesktopWindows,
-                        iconTint = palette.indigo,
-                        title = "Request Desktop Website",
-                        trailing = {
-                            AppleSwitch(
-                                checked = tab.desktopMode,
-                                onCheckedChange = { onToggleDesktop(); onDismiss() }
-                            )
-                        }
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        title = "Open in New Tab",
+                        onClick = { onOpenNewTab(link, false); onDismiss() }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.FindInPage,
-                        iconTint = palette.blue,
-                        title = "Find on Page",
-                        onClick = { onFindInPage(); onDismiss() },
-                        trailing = {}
+                    M3SettingsDivider()
+                    M3SettingsItem(
+                        icon = Icons.Rounded.VisibilityOff,
+                        title = "Open in Private Tab",
+                        iconContainerColor = cs.tertiaryContainer,
+                        iconTint = cs.onTertiaryContainer,
+                        onClick = { onOpenNewTab(link, true); onDismiss() }
                     )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.Refresh,
-                        iconTint = palette.green,
-                        title = "Reload Page",
-                        onClick = { onReload(); onDismiss() },
-                        trailing = {}
-                    )
-                    AppleSectionDivider()
+                    M3SettingsDivider()
                 }
-                AppleSettingsRow(
-                    icon = Icons.Rounded.VisibilityOff,
-                    iconTint = palette.purple,
-                    title = "New Private Tab",
-                    onClick = { onNewPrivateTab(); onDismiss() },
-                    trailing = {}
+                target.imageUrl?.let { img ->
+                    M3SettingsItem(
+                        icon = Icons.Rounded.Image,
+                        title = "Download Image",
+                        iconContainerColor = cs.secondaryContainer,
+                        iconTint = cs.onSecondaryContainer,
+                        onClick = { onDownloadLink(img); onDismiss() }
+                    )
+                    M3SettingsDivider()
+                }
+                M3SettingsItem(
+                    icon = Icons.Rounded.ContentCopy,
+                    title = "Copy URL",
+                    onClick = { onCopyUrl(primaryUrl); onDismiss() }
                 )
-            }
-
-            AppleGroupedSection {
-                if (!tab.isStartPage) {
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.ContentCopy,
-                        iconTint = palette.aqua,
-                        title = "Copy Link",
-                        onClick = { onCopyUrl(); onDismiss() },
-                        trailing = {}
-                    )
-                    AppleSectionDivider()
-                    AppleSettingsRow(
-                        icon = Icons.Rounded.Share,
-                        iconTint = palette.blue,
-                        title = "Share Link",
-                        onClick = { onShareUrl(); onDismiss() },
-                        trailing = {}
-                    )
-                    AppleSectionDivider()
-                }
-                AppleSettingsRow(
-                    icon = Icons.Rounded.DeleteSweep,
-                    iconTint = palette.red,
-                    title = "Clear Cache, Cookies & History",
-                    onClick = { onClearBrowsingData(); onDismiss() },
-                    trailing = {}
+                M3SettingsDivider()
+                M3SettingsItem(
+                    icon = Icons.Rounded.Share,
+                    title = "Share URL",
+                    onClick = { onShareUrl(primaryUrl); onDismiss() }
                 )
             }
         }
@@ -861,11 +1007,10 @@ fun SniffedMediaSheet(
     onSelectMedia: (SniffedMedia) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = palette.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = cs.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
@@ -882,10 +1027,10 @@ fun SniffedMediaSheet(
                 Text(
                     text = "Detected Media (${sniffedMedia.size})",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = palette.textPrimary
+                    color = cs.onSurface
                 )
                 TextButton(onClick = onClear) {
-                    Text("Clear", color = palette.red)
+                    Text("Clear", color = cs.error)
                 }
             }
 
@@ -894,52 +1039,41 @@ fun SniffedMediaSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sniffedMedia, key = { it.url }) { media ->
-                    Row(
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .applePressScale()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.cardElevated)
+                            .m3PressScale()
                             .clickable { onSelectMedia(media) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.blue.copy(alpha = 0.16f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = media.type.badge,
-                                color = palette.blue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Badge(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
+                                Text(media.extBadge)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = media.fileName,
+                                    color = cs.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = media.url,
+                                    color = cs.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Rounded.Download, contentDescription = "Download", tint = cs.primary)
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = media.fileName,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = media.url,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Download",
-                            tint = palette.blue
-                        )
                     }
                 }
             }

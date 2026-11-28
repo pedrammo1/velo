@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dev.velo.downloader.VeloApp
 import dev.velo.downloader.data.db.BookmarkEntity
 import dev.velo.downloader.data.db.HistoryEntity
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.adblock.AdBlockEngine
 import dev.velo.downloader.extensions.sniffer.SniffedMedia
@@ -42,9 +43,14 @@ data class BrowserUiState(
     val isFindBarOpen: Boolean = false,
     val findQuery: String = "",
     val adBlockEnabled: Boolean = true,
+    val isAdBlockBusy: Boolean = false,
     val snifferEnabled: Boolean = true,
     val ytDlpEnabled: Boolean = false,
     val blockedCount: Long = 0L,
+    val adBlockRuleCount: Int = 0,
+    val whitelistedHosts: Set<String> = emptySet(),
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    val forceDarkPages: Boolean = true,
     val recentBlockedHosts: List<String> = emptyList(),
     val sniffedMedia: List<SniffedMedia> = emptyList(),
     val bookmarks: List<BookmarkEntity> = emptyList(),
@@ -58,11 +64,22 @@ data class BrowserUiState(
             val u = activeTab.url
             return u.isNotBlank() && bookmarks.any { it.url == u }
         }
+
+    val currentDomain: String
+        get() = AdBlockEngine.normalizeHost(AdBlockEngine.extractHost(activeTab.url))
+
+    val isCurrentSiteWhitelisted: Boolean
+        get() {
+            val domain = currentDomain
+            if (domain.isEmpty()) return false
+            return domain in whitelistedHosts
+        }
 }
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as VeloApp
     private val extensions = app.extensions
+    private val repository = app.repository
     private val browserDao = app.browserDao
 
     private val initialTab = BrowserTab()
@@ -97,17 +114,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val activeTabId: String,
         val closedTabIds: List<String>,
         val isTabGridOpen: Boolean,
-        val isFindBarOpen: Boolean,
-        val findQuery: String
+        val isFindBarOpen: Boolean
     )
 
     private data class ExtensionSlice(
         val adBlockEnabled: Boolean,
+        val isAdBlockBusy: Boolean,
+        val adBlockRuleCount: Int,
         val snifferEnabled: Boolean,
         val ytDlpEnabled: Boolean,
         val blockedCount: Long,
         val recentBlockedHosts: List<String>,
         val sniffedMedia: List<SniffedMedia>
+    )
+
+    private data class SettingsSlice(
+        val searchEngine: SearchEngine,
+        val forceDarkPages: Boolean,
+        val whitelistedHosts: Set<String>
     )
 
     val uiState: StateFlow<BrowserUiState> = combine(
@@ -118,18 +142,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tabGridOpenFlow,
             findBarOpenFlow
         ) { tabs, activeId, closedIds, gridOpen, findOpen ->
-            TabSlice(tabs, activeId, closedIds, gridOpen, findOpen, "")
+            TabSlice(tabs, activeId, closedIds, gridOpen, findOpen)
         },
-        findQueryFlow,
+        combine(
+            findQueryFlow,
+            repository.settingsFlow
+        ) { query, settings ->
+            query to SettingsSlice(
+                searchEngine = settings.searchEngine,
+                forceDarkPages = settings.browserForceDark,
+                whitelistedHosts = settings.adBlockWhitelistedHosts
+            )
+        },
         combine(
             extensions.extensionsFlow,
             extensions.adBlock.blockedSessionCount,
             extensions.adBlock.recentBlockedHosts,
             extensions.mediaSniffer.captured
         ) { extList, blocked, recentHosts, sniffed ->
+            val adBlockState = extList.firstOrNull { it.descriptor.id == ExtensionIds.ADBLOCK }
             ExtensionSlice(
-                adBlockEnabled = extList.firstOrNull { it.descriptor.id == ExtensionIds.ADBLOCK }
-                    ?.entity?.enabled ?: true,
+                adBlockEnabled = adBlockState?.entity?.enabled ?: true,
+                isAdBlockBusy = adBlockState?.isBusy ?: false,
+                adBlockRuleCount = adBlockState?.entity?.ruleCount ?: extensions.adBlock.currentRuleCount,
                 snifferEnabled = extList.firstOrNull { it.descriptor.id == ExtensionIds.MEDIA_SNIFFER }
                     ?.entity?.enabled ?: true,
                 ytDlpEnabled = extList.firstOrNull { it.descriptor.id == ExtensionIds.YT_DLP }
@@ -141,7 +176,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         },
         browserDao.observeBookmarks(),
         browserDao.observeHistory()
-    ) { tabSlice, findQuery, extSlice, bookmarks, history ->
+    ) { tabSlice, (findQuery, settingsSlice), extSlice, bookmarks, history ->
         BrowserUiState(
             tabs = tabSlice.tabs,
             activeTabId = tabSlice.activeTabId,
@@ -150,6 +185,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             isFindBarOpen = tabSlice.isFindBarOpen,
             findQuery = findQuery,
             adBlockEnabled = extSlice.adBlockEnabled,
+            isAdBlockBusy = extSlice.isAdBlockBusy,
+            adBlockRuleCount = extSlice.adBlockRuleCount,
+            whitelistedHosts = settingsSlice.whitelistedHosts,
+            searchEngine = settingsSlice.searchEngine,
+            forceDarkPages = settingsSlice.forceDarkPages,
             snifferEnabled = extSlice.snifferEnabled,
             ytDlpEnabled = extSlice.ytDlpEnabled,
             blockedCount = extSlice.blockedCount,
@@ -173,21 +213,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             !trimmed.contains(' ') && trimmed.contains('.') -> "https://$trimmed"
             else -> {
                 val q = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
-                "https://www.google.com/search?q=$q"
+                uiState.value.searchEngine.searchUrlTemplate.replace("%s", q)
             }
         }
     }
 
     fun newTab(isPrivate: Boolean = false, initialUrl: String? = null) {
+        val cleanUrl = initialUrl?.trim().orEmpty()
+        val hasUrl = cleanUrl.isNotEmpty()
         val tab = BrowserTab(
-            url = initialUrl.orEmpty(),
-            title = if (initialUrl.isNullOrBlank()) {
-                if (isPrivate) "Private Tab" else "Start Page"
-            } else {
-                extractDomainLabel(initialUrl)
+            url = cleanUrl,
+            title = when {
+                hasUrl -> extractDomainLabel(cleanUrl)
+                isPrivate -> "Private Tab"
+                else -> "Start Page"
             },
-            isStartPage = initialUrl.isNullOrBlank(),
-            isPrivate = isPrivate
+            isStartPage = !hasUrl,
+            isPrivate = isPrivate,
+            isLoading = hasUrl,
+            progress = if (hasUrl) 8 else 0
         )
         tabsFlow.value = tabsFlow.value + tab
         activeTabIdFlow.value = tab.id
@@ -272,6 +316,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val next = !tab.desktopMode
         updateTab(tab.id) { it.copy(desktopMode = next) }
         return next
+    }
+
+    fun setSearchEngine(engine: SearchEngine) {
+        viewModelScope.launch { repository.setSearchEngine(engine) }
+    }
+
+    fun toggleForceDark() {
+        val next = !uiState.value.forceDarkPages
+        viewModelScope.launch { repository.setBrowserForceDark(next) }
+    }
+
+    fun toggleSiteAdBlockWhitelist(url: String) {
+        val host = AdBlockEngine.normalizeHost(AdBlockEngine.extractHost(url))
+        if (host.isEmpty()) return
+        val current = uiState.value.whitelistedHosts.toMutableSet()
+        if (host in current) current.remove(host) else current.add(host)
+        viewModelScope.launch { repository.setAdBlockWhitelistedHosts(current) }
+    }
+
+    fun triggerAdBlockUpdate() {
+        viewModelScope.launch { extensions.updateExtensionOnline(ExtensionIds.ADBLOCK) }
     }
 
     fun onPageStarted(tabId: String, url: String) {
@@ -381,6 +446,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val pageHost = pageUrl?.let { AdBlockEngine.extractHost(it) }
         return extensions.adBlock.shouldBlock(
             url = requestUrl,
+            pageHost = pageHost,
+            enabled = uiState.value.adBlockEnabled
+        )
+    }
+
+    fun getCosmeticScriptForUrl(pageUrl: String?): String? {
+        val pageHost = pageUrl?.let { AdBlockEngine.extractHost(it) }
+        return extensions.adBlock.buildCosmeticScript(
             pageHost = pageHost,
             enabled = uiState.value.adBlockEnabled
         )

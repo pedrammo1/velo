@@ -2,6 +2,7 @@ package dev.velo.downloader.extensions
 
 import android.content.Context
 import dev.velo.downloader.data.db.ExtensionEntity
+import dev.velo.downloader.data.prefs.DEFAULT_ADBLOCK_LIST_IDS
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.extensions.adblock.AdBlockExtension
 import dev.velo.downloader.extensions.sniffer.MediaSnifferExtension
@@ -12,7 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -40,15 +43,15 @@ class ExtensionRegistry(
         ExtensionDescriptor(
             id = ExtensionIds.ADBLOCK,
             title = "AdBlock Shield",
-            subtitle = "Block ads, trackers & pop-ups in Velo Browser",
-            badge = "Built-in",
+            subtitle = "AdGuard DNS, Mobile Ads, Tracking Protection & cosmetic hiding",
+            badge = "AdGuard",
             defaultEnabled = true,
             supportsOnlineUpdate = true
         ),
         ExtensionDescriptor(
             id = ExtensionIds.MEDIA_SNIFFER,
             title = "Web Media Sniffer",
-            subtitle = "Detect MP4, M3U8, audio & archive links while browsing",
+            subtitle = "Detect MP4, M3U8, MPD, audio & archive links while browsing",
             badge = "Built-in",
             defaultEnabled = true,
             supportsOnlineUpdate = false
@@ -78,7 +81,10 @@ class ExtensionRegistry(
 
     init {
         scope.launch {
-            val loadedRules = adBlock.loadCachedLists(context)
+            val initialSettings = repository.settingsFlow.first()
+            adBlock.setWhitelistedSites(initialSettings.adBlockWhitelistedHosts)
+            val loadedRules = adBlock.loadCachedLists(context, initialSettings.enabledAdBlockLists)
+
             val defaults = descriptors.map { desc ->
                 ExtensionEntity(
                     id = desc.id,
@@ -88,11 +94,44 @@ class ExtensionRegistry(
             }
             repository.seedDefaultExtensions(defaults)
 
-            // Keep AdBlock rule count accurate in DB
             val currentAdBlock = repository.getExtension(ExtensionIds.ADBLOCK)
             if (currentAdBlock != null && currentAdBlock.ruleCount != loadedRules) {
                 repository.upsertExtension(currentAdBlock.copy(ruleCount = loadedRules))
             }
+
+            // Populate AdGuard filter lists automatically on fresh install if enabled & autoUpdate
+            if (currentAdBlock != null &&
+                currentAdBlock.enabled &&
+                currentAdBlock.autoUpdate &&
+                currentAdBlock.lastUpdatedMillis == 0L &&
+                !adBlock.hasCachedLists(context, initialSettings.enabledAdBlockLists)
+            ) {
+                updateExtensionOnline(ExtensionIds.ADBLOCK)
+            }
+        }
+
+        // Sync AdGuard per-site whitelist whenever settings update
+        scope.launch {
+            repository.settingsFlow
+                .map { it.adBlockWhitelistedHosts }
+                .distinctUntilChanged()
+                .collect { whitelist ->
+                    adBlock.setWhitelistedSites(whitelist)
+                }
+        }
+
+        // Rebuild AdGuard rules immediately whenever selected filter lists change
+        scope.launch {
+            repository.settingsFlow
+                .map { it.enabledAdBlockLists }
+                .distinctUntilChanged()
+                .collect { enabledIds ->
+                    val count = adBlock.loadCachedLists(context, enabledIds)
+                    val current = repository.getExtension(ExtensionIds.ADBLOCK)
+                    if (current != null && current.ruleCount != count) {
+                        repository.upsertExtension(current.copy(ruleCount = count))
+                    }
+                }
         }
     }
 
@@ -142,6 +181,17 @@ class ExtensionRegistry(
         repository.upsertExtension(current.copy(autoUpdate = autoUpdate))
     }
 
+    suspend fun toggleAdBlockList(listId: String) {
+        val settings = repository.settingsFlow.first()
+        val current = settings.enabledAdBlockLists.toMutableSet()
+        if (listId in current) {
+            if (current.size > 1) current.remove(listId)
+        } else {
+            current.add(listId)
+        }
+        repository.setEnabledAdBlockLists(current)
+    }
+
     suspend fun updateExtensionOnline(id: String) {
         val current = repository.getExtension(id) ?: ExtensionEntity(id = id, enabled = true)
         when (id) {
@@ -163,8 +213,11 @@ class ExtensionRegistry(
                     }
             }
             ExtensionIds.ADBLOCK -> {
-                setBusy(id, true, "Downloading AdGuard & EasyList filters...")
-                adBlock.updateFilterLists(context, okHttpClient)
+                val enabledLists = runCatching {
+                    repository.settingsFlow.first().enabledAdBlockLists
+                }.getOrDefault(DEFAULT_ADBLOCK_LIST_IDS)
+                setBusy(id, true, "Syncing AdGuard filter lists...")
+                adBlock.updateFilterLists(context, okHttpClient, enabledLists)
                     .onSuccess { count ->
                         repository.upsertExtension(
                             current.copy(
@@ -172,7 +225,7 @@ class ExtensionRegistry(
                                 lastUpdatedMillis = System.currentTimeMillis()
                             )
                         )
-                        setBusy(id, false, "Active with $count rules")
+                        setBusy(id, false, "Synced $count rules (AdGuard active)")
                     }
                     .onFailure { err ->
                         setBusy(id, false, "Update failed: ${err.message ?: "Network error"}")
@@ -183,12 +236,14 @@ class ExtensionRegistry(
 
     suspend fun runAutoUpdatesIfDue() {
         val all = repository.extensionsFlow.first()
+        val settings = repository.settingsFlow.first()
         val now = System.currentTimeMillis()
         val oneDayMillis = 24L * 60L * 60L * 1000L
         all.filter { it.enabled && it.autoUpdate && (now - it.lastUpdatedMillis) > oneDayMillis }
             .forEach { ext ->
-                if (ext.id == ExtensionIds.YT_DLP || ext.id == ExtensionIds.ADBLOCK) {
-                    updateExtensionOnline(ext.id)
+                when (ext.id) {
+                    ExtensionIds.ADBLOCK -> updateExtensionOnline(ext.id)
+                    ExtensionIds.YT_DLP -> if (!settings.wifiOnly) updateExtensionOnline(ext.id)
                 }
             }
     }

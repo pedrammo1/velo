@@ -7,6 +7,8 @@ import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.ExtensionEntity
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.db.SegmentEntity
+import dev.velo.downloader.data.prefs.ProxyType
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.data.prefs.VeloPreferences
 import dev.velo.downloader.data.prefs.VeloSettings
@@ -108,6 +110,8 @@ class DownloadRepository(
     suspend fun upsertExtension(entity: ExtensionEntity) = dao.upsertExtension(entity)
 
     suspend fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
+    suspend fun setDynamicColor(enabled: Boolean) = preferences.setDynamicColor(enabled)
+    suspend fun setAmoledBlack(enabled: Boolean) = preferences.setAmoledBlack(enabled)
     suspend fun setDefaultSegmentCount(count: Int) = preferences.setDefaultSegmentCount(count)
     suspend fun setMaxConcurrentDownloads(count: Int) = preferences.setMaxConcurrentDownloads(count)
     suspend fun setWifiOnly(enabled: Boolean) = preferences.setWifiOnly(enabled)
@@ -123,4 +127,17 @@ class DownloadRepository(
         preferences.setSdCardFolder(treeUri, label)
 
     suspend fun setPreferSdCard(prefer: Boolean) = preferences.setPreferSdCard(prefer)
+
+    suspend fun setSearchEngine(engine: SearchEngine) = preferences.setSearchEngine(engine)
+
+    suspend fun setBrowserForceDark(enabled: Boolean) = preferences.setBrowserForceDark(enabled)
+
+    suspend fun setEnabledAdBlockLists(ids: Set<String>) =
+        preferences.setEnabledAdBlockLists(ids)
+
+    suspend fun setAdBlockWhitelistedHosts(hosts: Set<String>) =
+        preferences.setAdBlockWhitelistedHosts(hosts)
+
+    suspend fun setProxyConfig(enabled: Boolean, type: ProxyType, host: String, port: Int) =
+        preferences.setProxyConfig(enabled, type, host, port)
 }

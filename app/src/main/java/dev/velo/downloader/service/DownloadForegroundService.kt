@@ -24,12 +24,49 @@ class DownloadForegroundService : LifecycleService() {
 
     companion object {
         const val CHANNEL_ID = "velo_downloads"
+        const val COMPLETED_CHANNEL_ID = "velo_completed"
         const val NOTIFICATION_ID = 4096
         private const val ACTION_PAUSE_ALL = "dev.velo.downloader.ACTION_PAUSE_ALL"
 
         fun start(context: Context) {
             val intent = Intent(context, DownloadForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun notifyCompleted(
+            context: Context,
+            downloadId: Long,
+            fileName: String,
+            totalBytes: Long
+        ) {
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channel = NotificationChannel(
+                        COMPLETED_CHANNEL_ID,
+                        "Completed Downloads",
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply {
+                        description = "Notifies when files finish downloading"
+                    }
+                    nm.createNotificationChannel(channel)
+                }
+                val openIntent = PendingIntent.getActivity(
+                    context,
+                    downloadId.toInt(),
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val sizeLabel = if (totalBytes > 0L) Formatters.formatBytes(totalBytes) else "Completed"
+                val notification = NotificationCompat.Builder(context, COMPLETED_CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle(fileName)
+                    .setContentText("Download complete • $sizeLabel")
+                    .setAutoCancel(true)
+                    .setContentIntent(openIntent)
+                    .build()
+                nm.notify(5000 + (downloadId.toInt() and 0x0FFF), notification)
+            }
         }
     }
 

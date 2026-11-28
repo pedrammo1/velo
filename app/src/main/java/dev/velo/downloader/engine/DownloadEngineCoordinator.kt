@@ -9,6 +9,7 @@ import dev.velo.downloader.data.db.DownloadEntity
 import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.data.prefs.buildProxyUriOrNull
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.extensions.ExtensionRegistry
 import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
@@ -466,11 +467,13 @@ class DownloadEngineCoordinator(
             baseFolder = settings.defaultDownloadFolder,
             customTreeUri = entity.targetTreeUri ?: settings.customDownloadTreeUri
         )
+        val completedBytes = if (entity.totalBytes > 0L) entity.totalBytes else partFile.length()
         repository.markCompleted(
             id = entity.id,
             outputUri = uriString,
-            downloadedBytes = if (entity.totalBytes > 0L) entity.totalBytes else partFile.length()
+            downloadedBytes = completedBytes
         )
+        DownloadForegroundService.notifyCompleted(context, entity.id, entity.fileName, completedBytes)
     }
 
     private suspend fun runYtDlp(entity: DownloadEntity) {
@@ -491,6 +494,7 @@ class DownloadEngineCoordinator(
 
         var lastProgressEmit = 0L
         var knownParsedTotal = -1L
+        val proxyUrl = currentSettings.buildProxyUriOrNull()
         val result = extensions.ytDlp.download(
             context = context,
             url = entity.url,
@@ -498,7 +502,8 @@ class DownloadEngineCoordinator(
             audioOnly = audioOnly,
             outputDir = tempDir,
             outputBaseName = baseName,
-            processId = ytDlpProcessId(entity.id)
+            processId = ytDlpProcessId(entity.id),
+            proxyUrl = proxyUrl
         ) { progressPercent, etaSeconds, line ->
             val now = System.currentTimeMillis()
             if (now - lastProgressEmit > 400L) {
@@ -565,6 +570,7 @@ class DownloadEngineCoordinator(
             outputUri = outputUri,
             downloadedBytes = finalSize
         )
+        DownloadForegroundService.notifyCompleted(context, entity.id, finalName, finalSize)
     }
 
     private fun ytDlpProcessId(downloadId: Long): String = "velo_ytdlp_$downloadId"

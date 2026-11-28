@@ -13,8 +13,8 @@ android {
         applicationId = "dev.velo.downloader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -125,7 +125,6 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.webkit)
 
-    implementation(libs.haze)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
 

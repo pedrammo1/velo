@@ -1,40 +1,56 @@
 package dev.velo.downloader.ui.navigation
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.chrisbanes.haze.rememberHazeState
 import dev.velo.downloader.ui.browser.BrowserScreen
 import dev.velo.downloader.ui.browser.BrowserViewModel
 import dev.velo.downloader.ui.downloads.AddDownloadSheet
@@ -45,16 +61,17 @@ import dev.velo.downloader.ui.extensions.ExtensionsViewModel
 import dev.velo.downloader.ui.files.FilesScreen
 import dev.velo.downloader.ui.settings.SettingsScreen
 import dev.velo.downloader.ui.settings.SettingsViewModel
-import dev.velo.downloader.ui.theme.FloatingGlassTabBar
-import dev.velo.downloader.ui.theme.LocalRootHazeState
-import dev.velo.downloader.ui.theme.VeloNavTab
 
-private object VeloRoutes {
-    const val DOWNLOADS = "downloads"
-    const val FILES = "files"
-    const val BROWSER = "browser"
-    const val EXTENSIONS = "extensions"
-    const val SETTINGS = "settings"
+private enum class VeloTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    DOWNLOADS("Queue", Icons.Rounded.DownloadForOffline, Icons.Outlined.DownloadForOffline),
+    FILES("Files", Icons.Rounded.Folder, Icons.Outlined.Folder),
+    BROWSER("Browser", Icons.Rounded.Public, Icons.Outlined.Public),
+    EXTENSIONS("Modules", Icons.Rounded.Extension, Icons.Outlined.Extension),
+    SETTINGS("Settings", Icons.Rounded.Tune, Icons.Outlined.Tune)
 }
 
 @Composable
@@ -67,45 +84,80 @@ fun VeloRootScreen(
     settingsViewModel: SettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val hazeState = rememberHazeState()
 
-    var selectedRoute by remember { mutableStateOf(VeloRoutes.DOWNLOADS) }
+    var selectedTab by remember { mutableStateOf(VeloTab.DOWNLOADS) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var isBrowserImmersive by remember { mutableStateOf(false) }
 
     val downloadsState by downloadsViewModel.uiState.collectAsStateWithLifecycle()
     val addDraft by downloadsViewModel.addDraft.collectAsStateWithLifecycle()
     val browserState by browserViewModel.uiState.collectAsStateWithLifecycle()
     val extensionsState by extensionsViewModel.extensionsState.collectAsStateWithLifecycle()
+    val enabledAdBlockLists by extensionsViewModel.enabledAdBlockLists.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.settings.collectAsStateWithLifecycle()
 
     LaunchedEffect(sharedIncomingUrl) {
         if (!sharedIncomingUrl.isNullOrBlank()) {
             downloadsViewModel.prepareNewDraft(url = sharedIncomingUrl)
-            selectedRoute = VeloRoutes.DOWNLOADS
+            selectedTab = VeloTab.DOWNLOADS
             showAddSheet = true
             onConsumedIncomingUrl()
         }
     }
 
-    val tabs = remember {
-        listOf(
-            VeloNavTab(VeloRoutes.DOWNLOADS, "Downloads", Icons.Rounded.ArrowCircleDown),
-            VeloNavTab(VeloRoutes.FILES, "Files", Icons.Rounded.Folder),
-            VeloNavTab(VeloRoutes.BROWSER, "Browser", Icons.Rounded.Public),
-            VeloNavTab(VeloRoutes.EXTENSIONS, "Extensions", Icons.Rounded.Extension),
-            VeloNavTab(VeloRoutes.SETTINGS, "Settings", Icons.Rounded.Tune)
-        )
-    }
-
-    val isBrowserActive = selectedRoute == VeloRoutes.BROWSER
+    val isBrowserActive = selectedTab == VeloTab.BROWSER
     val browserAlpha by animateFloatAsState(
         targetValue = if (isBrowserActive) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
         label = "browser_layer_alpha"
     )
 
-    CompositionLocalProvider(LocalRootHazeState provides hazeState) {
-        Box(modifier = Modifier.fillMaxSize()) {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            AnimatedVisibility(
+                visible = !(isBrowserActive && isBrowserImmersive),
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+            ) {
+                NavigationBar {
+                    VeloTab.entries.forEach { tab ->
+                        val selected = selectedTab == tab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { selectedTab = tab },
+                            icon = {
+                                val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                if (tab == VeloTab.DOWNLOADS && downloadsState.activeCount > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge { Text(downloadsState.activeCount.toString()) }
+                                        }
+                                    ) {
+                                        Icon(iconVector, contentDescription = tab.label)
+                                    }
+                                } else {
+                                    Icon(iconVector, contentDescription = tab.label)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
             // Kept-alive Browser layer so open tabs & WebViews preserve state across tab switches
             Box(
                 modifier = Modifier
@@ -115,9 +167,10 @@ fun VeloRootScreen(
             ) {
                 BrowserScreen(
                     isActive = isBrowserActive,
+                    themeMode = settingsState.themeMode,
                     uiState = browserState,
                     viewModel = browserViewModel,
-                    hazeState = hazeState,
+                    onImmersiveModeChange = { immersive -> isBrowserImmersive = immersive },
                     onSendToDownloader = { url, fileName, referer, userAgent, cookie ->
                         downloadsViewModel.prepareNewDraft(
                             url = url,
@@ -146,17 +199,27 @@ fun VeloRootScreen(
                         }
                 ) {
                     AnimatedContent(
-                        targetState = selectedRoute,
+                        targetState = selectedTab,
                         transitionSpec = {
-                            (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200)))
-                                .togetherWith(fadeOut(tween(140)))
+                            val forward = targetState.ordinal > initialState.ordinal
+                            val slideOffset: (Int) -> Int = { width ->
+                                if (forward) width / 8 else -width / 8
+                            }
+                            (slideInHorizontally(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                initialOffsetX = slideOffset
+                            ) + fadeIn(tween(220))) togetherWith (
+                                slideOutHorizontally(
+                                    animationSpec = tween(160),
+                                    targetOffsetX = { width -> if (forward) -width / 10 else width / 10 }
+                                ) + fadeOut(tween(150))
+                                )
                         },
-                        label = "root_tab_transition"
-                    ) { route ->
-                        when (route) {
-                            VeloRoutes.DOWNLOADS -> DownloadsScreen(
+                        label = "m3_shared_axis_tabs"
+                    ) { tab ->
+                        when (tab) {
+                            VeloTab.DOWNLOADS -> DownloadsScreen(
                                 uiState = downloadsState,
-                                hazeState = hazeState,
                                 onSelectTab = downloadsViewModel::selectTab,
                                 onSelectCategory = downloadsViewModel::selectCategory,
                                 onPause = downloadsViewModel::pause,
@@ -178,9 +241,8 @@ fun VeloRootScreen(
                                 }
                             )
 
-                            VeloRoutes.FILES -> FilesScreen(
+                            VeloTab.FILES -> FilesScreen(
                                 completedItems = downloadsState.completedItems,
-                                hazeState = hazeState,
                                 onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
                                 onOpenWithFile = { item -> downloadsViewModel.openFileWithChooser(context, item) },
                                 onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
@@ -192,19 +254,21 @@ fun VeloRootScreen(
                                 onDeleteMultiple = downloadsViewModel::deleteMultiple
                             )
 
-                            VeloRoutes.EXTENSIONS -> ExtensionsScreen(
+                            VeloTab.EXTENSIONS -> ExtensionsScreen(
                                 extensions = extensionsState,
-                                hazeState = hazeState,
+                                enabledAdBlockLists = enabledAdBlockLists,
                                 onToggle = extensionsViewModel::toggle,
                                 onChannelChange = extensionsViewModel::setChannel,
                                 onAutoUpdateChange = extensionsViewModel::setAutoUpdate,
-                                onUpdateNow = extensionsViewModel::updateNow
+                                onUpdateNow = extensionsViewModel::updateNow,
+                                onToggleAdBlockList = extensionsViewModel::toggleAdBlockList
                             )
 
-                            VeloRoutes.SETTINGS -> SettingsScreen(
+                            VeloTab.SETTINGS -> SettingsScreen(
                                 settings = settingsState,
-                                hazeState = hazeState,
                                 onThemeModeChange = settingsViewModel::setThemeMode,
+                                onDynamicColorChange = settingsViewModel::setDynamicColor,
+                                onAmoledBlackChange = settingsViewModel::setAmoledBlack,
                                 onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
                                 onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
                                 onWifiOnlyChange = settingsViewModel::setWifiOnly,
@@ -213,29 +277,16 @@ fun VeloRootScreen(
                                 onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
                                 onCustomFolderChange = settingsViewModel::setCustomDownloadFolder,
                                 onSdCardFolderChange = settingsViewModel::setSdCardFolder,
-                                onPreferSdCardChange = settingsViewModel::setPreferSdCard
+                                onPreferSdCardChange = settingsViewModel::setPreferSdCard,
+                                onSearchEngineChange = settingsViewModel::setSearchEngine,
+                                onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
+                                onProxyConfigChange = settingsViewModel::setProxyConfig
                             )
+
+                            VeloTab.BROWSER -> Unit
                         }
                     }
                 }
-            }
-
-            if (!(isBrowserActive && browserState.isTabGridOpen)) {
-                FloatingGlassTabBar(
-                    tabs = tabs,
-                    selectedRoute = selectedRoute,
-                    onSelectTab = { selectedRoute = it },
-                    onAddClick = {
-                        downloadsViewModel.prepareNewDraft()
-                        showAddSheet = true
-                    },
-                    hazeState = hazeState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .zIndex(5f)
-                        .navigationBarsPadding()
-                        .padding(bottom = 10.dp)
-                )
             }
         }
 
@@ -246,6 +297,8 @@ fun VeloRootScreen(
                 hasSavedSdFolder = !downloadsState.settings.sdCardTreeUri.isNullOrBlank(),
                 onDismiss = { showAddSheet = false },
                 onUrlChange = downloadsViewModel::updateDraftUrl,
+                onBatchModeChange = downloadsViewModel::setBatchMode,
+                onBatchTextChange = downloadsViewModel::updateBatchUrlsText,
                 onFileNameChange = downloadsViewModel::updateDraftFileName,
                 onSegmentsChange = downloadsViewModel::updateDraftSegments,
                 onHeadersChange = downloadsViewModel::updateDraftHeaders,
@@ -258,7 +311,13 @@ fun VeloRootScreen(
                 onStartDownload = {
                     downloadsViewModel.submitDraft {
                         showAddSheet = false
-                        selectedRoute = VeloRoutes.DOWNLOADS
+                        selectedTab = VeloTab.DOWNLOADS
+                    }
+                },
+                onStartBatchDownload = {
+                    downloadsViewModel.submitBatchDraft {
+                        showAddSheet = false
+                        selectedTab = VeloTab.DOWNLOADS
                     }
                 }
             )

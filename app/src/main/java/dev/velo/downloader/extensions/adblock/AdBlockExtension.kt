@@ -1,7 +1,11 @@
 package dev.velo.downloader.extensions.adblock
 
 import android.content.Context
+import dev.velo.downloader.data.prefs.DEFAULT_ADBLOCK_LIST_IDS
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +13,14 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+
+data class AdBlockFilterSource(
+    val id: String,
+    val name: String,
+    val description: String,
+    val url: String,
+    val defaultEnabled: Boolean
+)
 
 class AdBlockExtension(
     private val engine: AdBlockEngine = AdBlockEngine()
@@ -20,52 +32,129 @@ class AdBlockExtension(
     val recentBlockedHosts: StateFlow<List<String>> = _recentBlockedHosts.asStateFlow()
 
     companion object {
-        private val FILTER_LIST_URLS = listOf(
-            "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-            "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
+        val FILTER_SOURCES: List<AdBlockFilterSource> = listOf(
+            AdBlockFilterSource(
+                id = "adguard_dns",
+                name = "AdGuard DNS",
+                description = "AdGuard core domain & tracker list",
+                url = "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
+                defaultEnabled = true
+            ),
+            AdBlockFilterSource(
+                id = "adguard_mobile",
+                name = "AdGuard Mobile",
+                description = "Mobile web ads & cosmetic hiding",
+                url = "https://filters.adtidy.org/extension/ublock/filters/11_optimized.txt",
+                defaultEnabled = true
+            ),
+            AdBlockFilterSource(
+                id = "adguard_tracking",
+                name = "AdGuard Privacy",
+                description = "Analytics, telemetry & trackers",
+                url = "https://filters.adtidy.org/extension/ublock/filters/3_optimized.txt",
+                defaultEnabled = true
+            ),
+            AdBlockFilterSource(
+                id = "adguard_annoyances",
+                name = "AdGuard Annoyances",
+                description = "Cookie pop-ups & floating overlays",
+                url = "https://filters.adtidy.org/extension/ublock/filters/14_optimized.txt",
+                defaultEnabled = false
+            ),
+            AdBlockFilterSource(
+                id = "peter_lowe",
+                name = "Peter Lowe's List",
+                description = "Classic curated ad & tracking servers",
+                url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+                defaultEnabled = true
+            )
         )
-        private const val CACHE_FILE = "adblock/hosts.txt"
+
+        private const val CACHE_DIR = "adblock"
     }
 
     val currentRuleCount: Int
         get() = engine.ruleCount
 
-    suspend fun loadCachedLists(context: Context): Int = withContext(Dispatchers.IO) {
-        val cache = File(context.filesDir, CACHE_FILE)
-        if (cache.exists()) {
-            val hosts = runCatching {
-                cache.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            }.getOrDefault(emptySet())
-            engine.replaceHosts(hosts)
+    fun setWhitelistedSites(hosts: Set<String>) {
+        engine.setWhitelistedSites(hosts)
+    }
+
+    fun isSiteWhitelisted(host: String?): Boolean = engine.isSiteWhitelisted(host)
+
+    fun hasCachedLists(context: Context, enabledIds: Set<String> = DEFAULT_ADBLOCK_LIST_IDS): Boolean {
+        val dir = File(context.filesDir, CACHE_DIR)
+        return FILTER_SOURCES.any { it.id in enabledIds && File(dir, "${it.id}.txt").exists() }
+    }
+
+    suspend fun loadCachedLists(
+        context: Context,
+        enabledIds: Set<String> = DEFAULT_ADBLOCK_LIST_IDS
+    ): Int = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, CACHE_DIR)
+        val mergedBlocked = HashSet<String>(32768)
+        val mergedExceptions = HashSet<String>(512)
+        val mergedGenericCss = LinkedHashSet<String>()
+        val mergedDomainCss = HashMap<String, MutableSet<String>>()
+
+        FILTER_SOURCES.filter { it.id in enabledIds }.forEach { source ->
+            val file = File(dir, "${source.id}.txt")
+            if (file.exists()) {
+                runCatching {
+                    val parsed = AdBlockEngine.parseFilterList(file.readText())
+                    mergedBlocked.addAll(parsed.blockedHosts)
+                    mergedExceptions.addAll(parsed.exceptionHosts)
+                    mergedGenericCss.addAll(parsed.genericCosmeticSelectors)
+                    parsed.domainCosmeticSelectors.forEach { (domain, rules) ->
+                        mergedDomainCss.getOrPut(domain) { LinkedHashSet() }.addAll(rules)
+                    }
+                }
+            }
         }
+
+        engine.applyParsedRules(
+            ParsedFilterList(
+                blockedHosts = mergedBlocked,
+                exceptionHosts = mergedExceptions,
+                genericCosmeticSelectors = mergedGenericCss,
+                domainCosmeticSelectors = mergedDomainCss
+            )
+        )
         engine.ruleCount
     }
 
     suspend fun updateFilterLists(
         context: Context,
-        client: OkHttpClient
+        client: OkHttpClient,
+        enabledIds: Set<String> = DEFAULT_ADBLOCK_LIST_IDS
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val mergedHosts = HashSet<String>(32768)
-            for (url in FILTER_LIST_URLS) {
-                runCatching {
-                    val req = Request.Builder().url(url).get().build()
-                    client.newCall(req).execute().use { res ->
-                        if (res.isSuccessful) {
-                            val text = res.body?.string().orEmpty()
-                            mergedHosts.addAll(AdBlockEngine.parseHostsOrAdGuardList(text))
-                        }
+            val activeSources = FILTER_SOURCES.filter { it.id in enabledIds }
+                .ifEmpty { FILTER_SOURCES.filter { it.defaultEnabled } }
+            val dir = File(context.filesDir, CACHE_DIR).apply { mkdirs() }
+
+            val downloadedCount = coroutineScope {
+                activeSources.map { source ->
+                    async {
+                        runCatching {
+                            val req = Request.Builder().url(source.url).get().build()
+                            client.newCall(req).execute().use { res ->
+                                if (!res.isSuccessful) return@use false
+                                val text = res.body?.string().orEmpty()
+                                if (text.isBlank()) return@use false
+                                File(dir, "${source.id}.txt").writeText(text)
+                                true
+                            }
+                        }.getOrDefault(false)
                     }
-                }
+                }.awaitAll().count { it }
             }
-            if (mergedHosts.isEmpty()) {
-                throw IllegalStateException("Unable to fetch filter lists")
+
+            if (downloadedCount == 0 && !hasCachedLists(context, enabledIds)) {
+                throw IllegalStateException("Unable to reach AdGuard filter servers")
             }
-            val cache = File(context.filesDir, CACHE_FILE)
-            cache.parentFile?.mkdirs()
-            cache.writeText(mergedHosts.joinToString("\n"))
-            engine.replaceHosts(mergedHosts)
-            engine.ruleCount
+
+            loadCachedLists(context, enabledIds)
         }
     }
 
@@ -83,5 +172,10 @@ class AdBlockExtension(
             }
         }
         return blocked
+    }
+
+    fun buildCosmeticScript(pageHost: String?, enabled: Boolean): String? {
+        if (!enabled) return null
+        return engine.buildCosmeticInjectionScript(pageHost)
     }
 }

@@ -59,7 +59,7 @@ class ScheduledDownloadWorker(
 
         fun schedulePeriodicExtensionUpdates(context: Context) {
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.UNMETERED)
+                .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val data = Data.Builder()
                 .putString(KEY_MODE, MODE_AUTO_UPDATE)
@@ -71,7 +71,7 @@ class ScheduledDownloadWorker(
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 PERIODIC_UPDATE_WORK,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }

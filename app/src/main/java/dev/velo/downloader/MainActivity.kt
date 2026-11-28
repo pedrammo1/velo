@@ -71,7 +71,11 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            VeloTheme(themeMode = settings.themeMode) {
+            VeloTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor,
+                amoledBlack = settings.amoledBlack
+            ) {
                 VeloRootScreen(
                     sharedIncomingUrl = incomingUrlState,
                     onConsumedIncomingUrl = { incomingUrlState = null },

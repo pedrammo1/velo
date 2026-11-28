@@ -140,11 +140,19 @@ class YtDlpExtension {
 
     suspend fun extractMediaInfo(
         context: Context,
-        url: String
+        url: String,
+        proxyUrl: String? = null
     ): Result<ExtractedMediaInfo> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInitialized(context).getOrThrow()
-            val info = YoutubeDL.getInstance().getInfo(url)
+            val info = if (!proxyUrl.isNullOrBlank()) {
+                val request = YoutubeDLRequest(url).apply {
+                    addOption("--proxy", proxyUrl)
+                }
+                YoutubeDL.getInstance().getInfo(request)
+            } else {
+                YoutubeDL.getInstance().getInfo(url)
+            }
             val title = info.title?.ifBlank { null } ?: "Velo Media"
             val duration = info.duration.toLong().coerceAtLeast(0L)
             ExtractedMediaInfo(
@@ -166,6 +174,7 @@ class YtDlpExtension {
         outputDir: File,
         outputBaseName: String,
         processId: String,
+        proxyUrl: String? = null,
         onProgress: (progressPercent: Float, etaSeconds: Long, line: String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -178,6 +187,9 @@ class YtDlpExtension {
             request.addOption("--no-mtime")
             request.addOption("--no-playlist")
             request.addOption("--newline")
+            if (!proxyUrl.isNullOrBlank()) {
+                request.addOption("--proxy", proxyUrl)
+            }
             if (audioOnly) {
                 request.addOption("-x")
                 request.addOption("--audio-format", "mp3")

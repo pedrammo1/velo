@@ -3,15 +3,32 @@ package dev.velo.downloader
 import android.app.Application
 import dev.velo.downloader.data.db.BrowserDao
 import dev.velo.downloader.data.db.VeloDatabase
+import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.VeloPreferences
+import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.engine.DownloadEngineCoordinator
 import dev.velo.downloader.extensions.ExtensionRegistry
 import dev.velo.downloader.service.ScheduledDownloadWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 class VeloApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var activeProxySettings = VeloSettings()
+
     lateinit var okHttpClient: OkHttpClient
         private set
     lateinit var repository: DownloadRepository
@@ -25,7 +42,29 @@ class VeloApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        val dynamicProxySelector = object : ProxySelector() {
+            override fun select(uri: URI?): List<Proxy> {
+                val settings = activeProxySettings
+                val host = settings.proxyHost.trim()
+                if (!settings.proxyEnabled || host.isEmpty() || settings.proxyPort !in 1..65535) {
+                    return listOf(Proxy.NO_PROXY)
+                }
+                val type = if (settings.proxyType == ProxyType.SOCKS) {
+                    Proxy.Type.SOCKS
+                } else {
+                    Proxy.Type.HTTP
+                }
+                return listOf(Proxy(type, InetSocketAddress.createUnresolved(host, settings.proxyPort)))
+            }
+
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+                // Intentionally no-op: failure propagates cleanly to caller
+            }
+        }
+
         okHttpClient = OkHttpClient.Builder()
+            .proxySelector(dynamicProxySelector)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -38,6 +77,11 @@ class VeloApp : Application() {
         val prefs = VeloPreferences(this)
         browserDao = db.browserDao()
         repository = DownloadRepository(db.downloadDao(), prefs)
+        appScope.launch {
+            repository.settingsFlow.collect { latest ->
+                activeProxySettings = latest
+            }
+        }
         extensions = ExtensionRegistry(this, repository, okHttpClient)
         coordinator = DownloadEngineCoordinator(this, repository, extensions, okHttpClient)
 

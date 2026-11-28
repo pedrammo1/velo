@@ -1,12 +1,15 @@
 package dev.velo.downloader.ui.downloads
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,25 +18,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -41,15 +47,30 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,35 +78,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.ui.common.Formatters
-import dev.velo.downloader.ui.theme.AppleSegmentedControl
-import dev.velo.downloader.ui.theme.CategoryBadgeIcon
-import dev.velo.downloader.ui.theme.LiquidGlassSurface
-import dev.velo.downloader.ui.theme.LocalVeloPalette
+import dev.velo.downloader.ui.theme.CategoryAvatar
 import dev.velo.downloader.ui.theme.SegmentProgressStrip
-import dev.velo.downloader.ui.theme.SpeedSparklineCanvas
+import dev.velo.downloader.ui.theme.SpeedSparklineChart
+import dev.velo.downloader.ui.theme.m3PressScale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     uiState: DownloadsUiState,
-    hazeState: HazeState,
     onSelectTab: (DownloadTabFilter) -> Unit,
     onSelectCategory: (FileCategory?) -> Unit,
     onPause: (Long) -> Unit,
@@ -100,170 +117,190 @@ fun DownloadsScreen(
     onShareFile: (DownloadWithSegments) -> Unit,
     onOpenQuickAdd: () -> Unit
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val listState = rememberLazyListState()
+    val fabExpanded by remember {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 }
+    }
+
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var refreshTarget by remember { mutableStateOf<DownloadWithSegments?>(null) }
     var deleteTarget by remember { mutableStateOf<DownloadWithSegments?>(null) }
 
-    Box(
+    Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.canvas)
-    ) {
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            LargeTopAppBar(
+                title = {
+                    Column {
+                        Text(text = "Velo")
+                        val speedLabel = if (uiState.activeCount > 0) {
+                            "↓ ${Formatters.formatSpeed(uiState.totalActiveSpeed)} • ${uiState.activeCount} active"
+                        } else {
+                            "${uiState.items.size} items"
+                        }
+                        Text(
+                            text = speedLabel,
+                            style = MaterialTheme.typography.labelMedium.merge(
+                                TextStyle(fontFeatureSettings = "tnum")
+                            ),
+                            color = if (uiState.activeCount > 0) cs.primary else cs.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    FilledTonalIconButton(onClick = onPauseAll) {
+                        Icon(Icons.Rounded.Pause, contentDescription = "Pause All")
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    FilledTonalIconButton(onClick = onResumeAll) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume All")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = cs.background,
+                    scrolledContainerColor = cs.surfaceContainer
+                )
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onOpenQuickAdd,
+                expanded = fabExpanded,
+                icon = { Icon(Icons.Rounded.Add, contentDescription = "New Download") },
+                text = { Text("Download") },
+                containerColor = cs.primaryContainer,
+                contentColor = cs.onPrimaryContainer
+            )
+        }
+    ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 112.dp
-            ),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Apple Large Title Header
-            item {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Velo",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = palette.textPrimary
-                            )
-                            val speedLabel = if (uiState.activeCount > 0) {
-                                "↓ ${Formatters.formatSpeed(uiState.totalActiveSpeed)} • ${uiState.activeCount} active"
-                            } else {
-                                "${uiState.items.size} items in library"
-                            }
-                            Text(
-                                text = speedLabel,
-                                color = if (uiState.activeCount > 0) palette.aqua else palette.textSecondary,
-                                style = MaterialTheme.typography.bodyMedium.merge(
-                                    TextStyle(fontFeatureSettings = "tnum")
-                                )
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HeaderCircleButton(
-                                icon = Icons.Rounded.Pause,
-                                contentDescription = "Pause All",
-                                onClick = onPauseAll
-                            )
-                            HeaderCircleButton(
-                                icon = Icons.Rounded.PlayArrow,
-                                contentDescription = "Resume All",
-                                onClick = onResumeAll
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Smart Clipboard Banner
-            item {
+            // Clipboard Detection Card
+            item(key = "clipboard_banner") {
                 AnimatedVisibility(
                     visible = !uiState.clipboardUrl.isNullOrBlank(),
-                    enter = fadeIn() + expandVertically(),
+                    enter = fadeIn() + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy)),
                     exit = fadeOut() + shrinkVertically()
                 ) {
                     val clipUrl = uiState.clipboardUrl.orEmpty()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        palette.blue.copy(alpha = 0.18f),
-                                        palette.aqua.copy(alpha = 0.14f)
-                                    )
-                                )
-                            )
-                            .border(0.8.dp, palette.blue.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = cs.primaryContainer),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Link,
-                            contentDescription = null,
-                            tint = palette.blue,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Link detected in clipboard",
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                            Text(
-                                text = clipUrl,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 12.sp
-                            )
-                        }
-                        TextButton(onClick = { onOpenClipboardUrl(clipUrl) }) {
-                            Text("Download", color = palette.blue, fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(
-                            onClick = onDismissClipboard,
-                            modifier = Modifier.size(28.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = "Dismiss",
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                tint = cs.onPrimaryContainer
                             )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Link detected in clipboard",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onPrimaryContainer
+                                )
+                                Text(
+                                    text = clipUrl,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onPrimaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { onOpenClipboardUrl(clipUrl) }) {
+                                Text("Download", fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(
+                                onClick = onDismissClipboard,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Apple Segmented Filter
-            item {
-                AppleSegmentedControl(
-                    options = DownloadTabFilter.entries.map { it.label },
-                    selectedIndex = DownloadTabFilter.entries.indexOf(uiState.selectedTab),
-                    onSelect = { idx -> onSelectTab(DownloadTabFilter.entries[idx]) }
-                )
+            // Material 3 Segmented Filter
+            item(key = "segmented_filter") {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    DownloadTabFilter.entries.forEachIndexed { index, tab ->
+                        SegmentedButton(
+                            selected = uiState.selectedTab == tab,
+                            onClick = { onSelectTab(tab) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = DownloadTabFilter.entries.size
+                            ),
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
             }
 
             // Category Filter Chips
-            item {
+            item(key = "category_chips") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CategoryFilterChip(
-                        label = "All Types",
-                        selected = uiState.selectedCategory == null,
-                        onClick = { onSelectCategory(null) }
+                    val allSelected = uiState.selectedCategory == null
+                    FilterChip(
+                        selected = allSelected,
+                        onClick = { onSelectCategory(null) },
+                        label = { Text("All Types") },
+                        leadingIcon = if (allSelected) {
+                            { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                        } else null
                     )
                     FileCategory.entries.forEach { cat ->
-                        CategoryFilterChip(
-                            label = cat.label,
-                            selected = uiState.selectedCategory == cat,
-                            onClick = { onSelectCategory(cat) }
+                        val selected = uiState.selectedCategory == cat
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectCategory(cat) },
+                            label = { Text(cat.label) },
+                            leadingIcon = if (selected) {
+                                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null
                         )
                     }
                 }
             }
 
             if (uiState.items.isEmpty()) {
-                item {
+                item(key = "empty_state") {
                     EmptyDownloadsState(onAddClick = onOpenQuickAdd)
                 }
             } else {
@@ -284,7 +321,14 @@ fun DownloadsScreen(
                         onOpen = { onOpenFile(item) },
                         onShare = { onShareFile(item) },
                         onRequestRefreshLink = { refreshTarget = item },
-                        onRequestDelete = { deleteTarget = item }
+                        onRequestDelete = { deleteTarget = item },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            placementSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
                     )
                 }
             }
@@ -316,59 +360,6 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun HeaderCircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val palette = LocalVeloPalette.current
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(palette.card)
-            .border(0.5.dp, palette.divider, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = palette.blue,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-private fun CategoryFilterChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = LocalVeloPalette.current
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) palette.blue else palette.card)
-            .border(
-                width = 0.5.dp,
-                color = if (selected) palette.blue else palette.divider,
-                shape = CircleShape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.White else palette.textSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
 private fun DownloadCard(
     item: DownloadWithSegments,
     speedSamples: List<Float>,
@@ -379,291 +370,293 @@ private fun DownloadCard(
     onOpen: () -> Unit,
     onShare: () -> Unit,
     onRequestRefreshLink: () -> Unit,
-    onRequestDelete: () -> Unit
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val dl = item.download
 
-    val statusColor = when (dl.status) {
-        DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING -> palette.blue
-        DownloadStatus.MERGING -> palette.aqua
-        DownloadStatus.COMPLETED -> palette.green
-        DownloadStatus.PAUSED, DownloadStatus.QUEUED, DownloadStatus.SCHEDULED -> palette.orange
-        DownloadStatus.FAILED, DownloadStatus.CANCELED -> palette.red
+    val targetStatusColor = when (dl.status) {
+        DownloadStatus.DOWNLOADING, DownloadStatus.CONNECTING -> cs.primary
+        DownloadStatus.MERGING -> cs.secondary
+        DownloadStatus.COMPLETED -> cs.tertiary
+        DownloadStatus.PAUSED, DownloadStatus.QUEUED, DownloadStatus.SCHEDULED -> cs.secondary
+        DownloadStatus.FAILED, DownloadStatus.CANCELED -> cs.error
     }
+    val statusColor by animateColorAsState(targetValue = targetStatusColor, label = "status_color")
+    val animProgress by animateFloatAsState(
+        targetValue = dl.progressFraction,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "dl_progress"
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "chevron_rot"
+    )
 
-    Column(
-        modifier = Modifier
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(palette.card)
-            .border(0.6.dp, palette.divider, RoundedCornerShape(22.dp))
+            .m3PressScale()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
             .clickable(onClick = onToggleExpand)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (!dl.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = dl.thumbnailUrl,
-                    contentDescription = dl.fileName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-            } else {
-                CategoryBadgeIcon(category = dl.category, size = 46.dp)
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = dl.fileName,
-                    color = palette.textPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val sizeText = when {
-                    dl.status == DownloadStatus.COMPLETED && dl.totalBytes > 0L ->
-                        Formatters.formatBytes(dl.totalBytes)
-                    dl.totalBytes > 0L ->
-                        "${Formatters.formatBytes(dl.downloadedBytes)} / ${Formatters.formatBytes(dl.totalBytes)}"
-                    dl.downloadedBytes > 0L ->
-                        Formatters.formatBytes(dl.downloadedBytes)
-                    else -> dl.status.name.lowercase().replaceFirstChar { it.uppercase() }
-                }
-
-                val rightMetric = when {
-                    dl.status == DownloadStatus.DOWNLOADING && dl.speedBytesPerSec > 0L ->
-                        "${Formatters.formatSpeed(dl.speedBytesPerSec)} • ${Formatters.formatEta(dl.etaSeconds)}"
-                    dl.status == DownloadStatus.COMPLETED -> "Completed"
-                    dl.status == DownloadStatus.FAILED -> dl.errorMessage ?: "Failed"
-                    else -> dl.status.name.lowercase().replaceFirstChar { it.uppercase() }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = sizeText,
-                        color = palette.textSecondary,
-                        style = MaterialTheme.typography.labelMedium.merge(
-                            TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    )
-                    Text(
-                        text = rightMetric,
-                        color = statusColor,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium.merge(
-                            TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    )
-                }
-            }
-
-            // Primary action button
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(statusColor.copy(alpha = 0.14f))
-                    .clickable {
-                        when {
-                            dl.isActive -> onPause()
-                            dl.status == DownloadStatus.COMPLETED -> onOpen()
-                            else -> onResume()
-                        }
-                    },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = when {
-                        dl.isActive -> Icons.Rounded.Pause
-                        dl.status == DownloadStatus.COMPLETED -> Icons.AutoMirrored.Rounded.OpenInNew
-                        else -> Icons.Rounded.PlayArrow
-                    },
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-
-        // Progress bar for active/paused/failed items
-        if (dl.status != DownloadStatus.COMPLETED) {
-            val pct = (dl.progressFraction * 100f).toInt().coerceIn(0, 100)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(palette.segmentedTrack)
-                ) {
-                    Box(
+                if (!dl.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = dl.thumbnailUrl,
+                        contentDescription = dl.fileName,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxWidth(dl.progressFraction.coerceIn(0.02f, 1f))
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
                     )
+                } else {
+                    CategoryAvatar(category = dl.category, size = 46.dp)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${dl.segmentCount} threads • ${if (dl.supportsRange) "Resumable" else "Single"}",
-                        color = palette.textTertiary,
-                        style = MaterialTheme.typography.labelSmall
+                        text = dl.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (dl.totalBytes > 0L) {
+
+                    val sizeText = when {
+                        dl.status == DownloadStatus.COMPLETED && dl.totalBytes > 0L ->
+                            Formatters.formatBytes(dl.totalBytes)
+                        dl.totalBytes > 0L ->
+                            "${Formatters.formatBytes(dl.downloadedBytes)} / ${Formatters.formatBytes(dl.totalBytes)}"
+                        dl.downloadedBytes > 0L ->
+                            Formatters.formatBytes(dl.downloadedBytes)
+                        else -> dl.status.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
+
+                    val rightMetric = when {
+                        dl.status == DownloadStatus.DOWNLOADING && dl.speedBytesPerSec > 0L ->
+                            "${Formatters.formatSpeed(dl.speedBytesPerSec)} • ${Formatters.formatEta(dl.etaSeconds)}"
+                        dl.status == DownloadStatus.COMPLETED -> "Completed"
+                        dl.status == DownloadStatus.FAILED -> dl.errorMessage ?: "Failed"
+                        else -> dl.status.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = "$pct%",
-                            color = palette.textSecondary,
-                            style = MaterialTheme.typography.labelSmall.merge(
+                            text = sizeText,
+                            color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium.merge(
+                                TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        )
+                        Text(
+                            text = rightMetric,
+                            color = statusColor,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium.merge(
                                 TextStyle(fontFeatureSettings = "tnum")
                             )
                         )
                     }
                 }
-            }
-        }
 
-        // Expanded IDM-style details (segments + live speed chart + quick actions)
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (item.segments.size > 1) {
-                    Text(
-                        text = "Segment Threads (${item.segments.size})",
-                        color = palette.textSecondary,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    SegmentProgressStrip(segments = item.segments)
-                }
-
-                if (speedSamples.size >= 2) {
-                    SpeedSparklineCanvas(samples = speedSamples)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                FilledTonalIconButton(
+                    onClick = {
+                        when {
+                            dl.isActive -> onPause()
+                            dl.status == DownloadStatus.COMPLETED -> onOpen()
+                            else -> onResume()
+                        }
+                    }
                 ) {
-                    if (dl.status == DownloadStatus.COMPLETED) {
-                        CardQuickAction(
-                            icon = Icons.Rounded.Share,
-                            label = "Share",
-                            tint = palette.blue,
-                            onClick = onShare
+                    Icon(
+                        imageVector = when {
+                            dl.isActive -> Icons.Rounded.Pause
+                            dl.status == DownloadStatus.COMPLETED -> Icons.AutoMirrored.Rounded.OpenInNew
+                            else -> Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = null,
+                        tint = statusColor
+                    )
+                }
+            }
+
+            if (dl.status != DownloadStatus.COMPLETED) {
+                val pct = (dl.progressFraction * 100f).toInt().coerceIn(0, 100)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinearProgressIndicator(
+                        progress = { animProgress.coerceIn(0.02f, 1f) },
+                        color = statusColor,
+                        trackColor = cs.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${dl.segmentCount} threads • ${if (dl.supportsRange) "Resumable" else "Single"}",
+                            color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
                         )
-                    } else {
-                        CardQuickAction(
-                            icon = Icons.Rounded.Refresh,
-                            label = "Refresh Link",
-                            tint = palette.orange,
-                            onClick = onRequestRefreshLink
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (dl.totalBytes > 0L) {
+                                Text(
+                                    text = "$pct%",
+                                    color = cs.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall.merge(
+                                        TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .rotate(chevronRotation)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (item.segments.size > 1) {
+                        Text(
+                            text = "Segment Threads (${item.segments.size})",
+                            color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium
                         )
+                        SegmentProgressStrip(segments = item.segments)
                     }
 
-                    CardQuickAction(
-                        icon = Icons.Rounded.ContentCopy,
-                        label = "Copy URL",
-                        tint = palette.textSecondary,
-                        onClick = { clipboard.setText(AnnotatedString(dl.url)) }
-                    )
+                    if (speedSamples.size >= 2) {
+                        SpeedSparklineChart(samples = speedSamples)
+                    }
 
-                    CardQuickAction(
-                        icon = Icons.Rounded.DeleteOutline,
-                        label = "Delete",
-                        tint = palette.red,
-                        onClick = onRequestDelete
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (dl.status == DownloadStatus.COMPLETED) {
+                            FilledTonalButton(
+                                onClick = onShare,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Share", maxLines = 1)
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onRequestRefreshLink,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Refresh", maxLines = 1)
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = { clipboard.setText(AnnotatedString(dl.url)) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Copy", maxLines = 1)
+                        }
+
+                        FilledTonalIconButton(onClick = onRequestDelete) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete",
+                                tint = cs.error
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun CardQuickAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    val palette = LocalVeloPalette.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.cardElevated)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
-        Text(text = label, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun EmptyDownloadsState(onAddClick: () -> Unit) {
-    val palette = LocalVeloPalette.current
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 48.dp, bottom = 24.dp),
+            .padding(top = 56.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(palette.blue.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = CircleShape,
+            color = cs.primaryContainer,
+            modifier = Modifier.size(72.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.ArrowDownward,
-                contentDescription = null,
-                tint = palette.blue,
-                modifier = Modifier.size(34.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDownward,
+                    contentDescription = null,
+                    tint = cs.onPrimaryContainer,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
         }
         Text(
             text = "No Downloads Yet",
             style = MaterialTheme.typography.headlineMedium,
-            color = palette.textPrimary
+            color = cs.onBackground
         )
         Text(
-            text = "Paste a link, use Velo Browser, or share any URL into Velo for multi-threaded speed.",
-            color = palette.textSecondary,
+            text = "Tap Download, paste any URL, or browse the web with Velo's built-in AdBlock browser.",
+            color = cs.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = 24.dp)
         )
-        Button(
-            onClick = onAddClick,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.blue)
-        ) {
-            Text("Add Download", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Button(onClick = onAddClick) {
+            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Add Download")
         }
     }
 }
@@ -714,9 +707,7 @@ private fun RefreshLinkDialog(
                         onConfirm(url.trim(), referer.ifBlank { null }, cookie.ifBlank { null })
                     }
                 }
-            ) {
-                Text("Resume")
-            }
+            ) { Text("Resume") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -744,14 +735,14 @@ private fun DeleteDownloadDialog(
                         modifier = Modifier.clickable { deleteFile = !deleteFile }
                     ) {
                         Checkbox(checked = deleteFile, onCheckedChange = { deleteFile = it })
-                        Text("Also delete file from Downloads")
+                        Text("Also delete file from device storage")
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(deleteFile) }) {
-                Text("Remove", color = LocalVeloPalette.current.red)
+                Text("Remove", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {

@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.velo.downloader.VeloApp
+import dev.velo.downloader.data.prefs.ProxyType
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.data.prefs.VeloSettings
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +24,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repo.setThemeMode(mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { repo.setDynamicColor(enabled) }
+    }
+
+    fun setAmoledBlack(enabled: Boolean) {
+        viewModelScope.launch { repo.setAmoledBlack(enabled) }
     }
 
     fun setDefaultSegments(count: Int) {
@@ -58,5 +68,17 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setPreferSdCard(prefer: Boolean) {
         viewModelScope.launch { repo.setPreferSdCard(prefer) }
+    }
+
+    fun setSearchEngine(engine: SearchEngine) {
+        viewModelScope.launch { repo.setSearchEngine(engine) }
+    }
+
+    fun setBrowserForceDark(enabled: Boolean) {
+        viewModelScope.launch { repo.setBrowserForceDark(enabled) }
+    }
+
+    fun setProxyConfig(enabled: Boolean, type: ProxyType, host: String, port: Int) {
+        viewModelScope.launch { repo.setProxyConfig(enabled, type, host, port) }
     }
 }
