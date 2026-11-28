@@ -51,4 +51,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setCustomDownloadFolder(treeUri: String?, label: String?) {
         viewModelScope.launch { repo.setCustomDownloadFolder(treeUri, label) }
     }
+
+    fun setSdCardFolder(treeUri: String?, label: String?) {
+        viewModelScope.launch { repo.setSdCardFolder(treeUri, label) }
+    }
+
+    fun setPreferSdCard(prefer: Boolean) {
+        viewModelScope.launch { repo.setPreferSdCard(prefer) }
+    }
 }

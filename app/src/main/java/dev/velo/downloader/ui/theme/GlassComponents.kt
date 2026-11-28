@@ -254,14 +254,14 @@ fun FloatingGlassTabBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LiquidGlassSurface(
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp),
+                .height(60.dp),
             hazeState = hazeState,
             shape = CircleShape,
             blurRadius = 28.dp
@@ -324,13 +324,13 @@ fun FloatingGlassTabBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = tint,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
                                 color = tint,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -344,7 +344,7 @@ fun FloatingGlassTabBar(
         // Detached circular Liquid Glass Add button
         LiquidGlassSurface(
             modifier = Modifier
-                .size(64.dp)
+                .size(58.dp)
                 .clickable(onClick = onAddClick),
             hazeState = hazeState,
             shape = CircleShape,

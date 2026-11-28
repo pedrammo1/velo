@@ -1,5 +1,6 @@
 package dev.velo.downloader.ui.settings
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +28,9 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -48,6 +52,8 @@ import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.engine.StoragePathFormatter
+import dev.velo.downloader.engine.StorageVolumeHelper
+import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.theme.AppleGroupedSection
 import dev.velo.downloader.ui.theme.AppleSectionDivider
 import dev.velo.downloader.ui.theme.AppleSegmentedControl
@@ -67,10 +73,15 @@ fun SettingsScreen(
     onSpeedLimitChange: (Int) -> Unit,
     onClipboardMonitorChange: (Boolean) -> Unit,
     onAutoCategorizeChange: (Boolean) -> Unit,
-    onCustomFolderChange: (String?, String?) -> Unit
+    onCustomFolderChange: (String?, String?) -> Unit,
+    onSdCardFolderChange: (String?, String?) -> Unit,
+    onPreferSdCardChange: (Boolean) -> Unit
 ) {
     val palette = LocalVeloPalette.current
     val context = LocalContext.current
+    val volumes = remember { StorageVolumeHelper.getAvailableVolumes(context) }
+    val internalVol = remember(volumes) { volumes.firstOrNull { it.isPrimary } }
+    val sdVol = remember(volumes) { volumes.firstOrNull { !it.isPrimary } }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -84,6 +95,24 @@ fun SettingsScreen(
             }
             val label = StoragePathFormatter.formatTreeUri(uri)
             onCustomFolderChange(uri.toString(), label)
+        }
+    }
+
+    val sdCardPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                val label = StoragePathFormatter.formatTreeUri(uri)
+                onSdCardFolderChange(uri.toString(), label)
+            }
         }
     }
 
@@ -251,17 +280,54 @@ fun SettingsScreen(
 
             // Storage
             item {
-                val activeFolderLabel = settings.customDownloadFolderLabel
+                val activeInternalLabel = settings.customDownloadFolderLabel
                     ?: "Downloads/${settings.defaultDownloadFolder}"
+                val activeSdLabel = settings.sdCardFolderLabel ?: "Not configured"
+                val activeTargetLabel = if (settings.preferSdCard && !settings.sdCardTreeUri.isNullOrBlank()) {
+                    activeSdLabel
+                } else {
+                    activeInternalLabel
+                }
+
                 AppleGroupedSection(
                     title = "Storage",
-                    footer = "Choose any folder on Internal Storage or SD Card for finished downloads."
+                    footer = "Choose between Internal Storage and SD Card, or pick any custom folder."
                 ) {
+                    if (sdVol != null) {
+                        AppleSettingsRow(
+                            icon = if (settings.preferSdCard) Icons.Rounded.SdCard else Icons.Rounded.PhoneAndroid,
+                            iconTint = if (settings.preferSdCard) palette.green else palette.blue,
+                            title = "Default Storage",
+                            subtitle = if (settings.preferSdCard) {
+                                "SD Card (${Formatters.formatBytes(sdVol.freeBytes)} free)"
+                            } else {
+                                "Internal (${internalVol?.let { Formatters.formatBytes(it.freeBytes) } ?: "Ready"} free)"
+                            },
+                            trailing = {}
+                        )
+                        Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                            AppleSegmentedControl(
+                                options = listOf("Internal", "SD Card"),
+                                selectedIndex = if (settings.preferSdCard) 1 else 0,
+                                onSelect = { idx ->
+                                    val wantSd = idx == 1
+                                    if (wantSd && settings.sdCardTreeUri.isNullOrBlank()) {
+                                        sdCardPicker.launch(
+                                            StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol)
+                                        )
+                                    }
+                                    onPreferSdCardChange(wantSd)
+                                }
+                            )
+                        }
+                        AppleSectionDivider()
+                    }
+
                     AppleSettingsRow(
                         icon = Icons.Rounded.Folder,
                         iconTint = palette.blue,
-                        title = "Download Folder",
-                        subtitle = activeFolderLabel,
+                        title = "Internal Download Folder",
+                        subtitle = activeInternalLabel,
                         onClick = { folderPicker.launch(null) },
                         trailing = {
                             Text(
@@ -272,12 +338,36 @@ fun SettingsScreen(
                             )
                         }
                     )
+
+                    if (sdVol != null || !settings.sdCardTreeUri.isNullOrBlank()) {
+                        AppleSectionDivider()
+                        AppleSettingsRow(
+                            icon = Icons.Rounded.SdCard,
+                            iconTint = palette.green,
+                            title = "SD Card Folder",
+                            subtitle = activeSdLabel,
+                            onClick = {
+                                sdCardPicker.launch(
+                                    StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol)
+                                )
+                            },
+                            trailing = {
+                                Text(
+                                    text = if (settings.sdCardTreeUri.isNullOrBlank()) "Select" else "Change",
+                                    color = palette.green,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        )
+                    }
+
                     if (!settings.customDownloadTreeUri.isNullOrBlank()) {
                         AppleSectionDivider()
                         AppleSettingsRow(
                             icon = Icons.Rounded.RestartAlt,
                             iconTint = palette.orange,
-                            title = "Reset to Default Folder",
+                            title = "Reset Internal Folder",
                             subtitle = "Downloads/${settings.defaultDownloadFolder}",
                             onClick = { onCustomFolderChange(null, null) },
                             trailing = {
@@ -295,7 +385,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.FolderCopy,
                         iconTint = palette.pink,
                         title = "Auto-Categorize Downloads",
-                        subtitle = "Sort into $activeFolderLabel/<Type>",
+                        subtitle = "Sort into $activeTargetLabel/<Type>",
                         trailing = {
                             AppleSwitch(
                                 checked = settings.autoCategorize,

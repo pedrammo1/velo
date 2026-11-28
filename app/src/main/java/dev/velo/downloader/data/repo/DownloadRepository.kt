@@ -82,6 +82,8 @@ class DownloadRepository(
 
     suspend fun updateTotalBytes(id: Long, totalBytes: Long) = dao.updateTotalBytes(id, totalBytes)
 
+    suspend fun updateFileName(id: Long, fileName: String) = dao.updateFileName(id, fileName)
+
     suspend fun deleteDownload(id: Long) = dao.deleteDownload(id)
 
     suspend fun getSegments(downloadId: Long): List<SegmentEntity> = dao.getSegments(downloadId)
@@ -116,4 +118,9 @@ class DownloadRepository(
 
     suspend fun setCustomDownloadFolder(treeUri: String?, label: String?) =
         preferences.setCustomDownloadFolder(treeUri, label)
+
+    suspend fun setSdCardFolder(treeUri: String?, label: String?) =
+        preferences.setSdCardFolder(treeUri, label)
+
+    suspend fun setPreferSdCard(prefer: Boolean) = preferences.setPreferSdCard(prefer)
 }

@@ -1,5 +1,6 @@
 package dev.velo.downloader.ui.downloads
 
+import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +30,9 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.velo.downloader.engine.StoragePathFormatter
+import dev.velo.downloader.engine.StorageVolumeHelper
 import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.theme.LocalVeloPalette
 import kotlin.math.roundToInt
@@ -73,6 +77,7 @@ import kotlin.math.roundToInt
 fun AddDownloadSheet(
     draft: AddSheetDraft,
     isYtDlpEnabled: Boolean,
+    hasSavedSdFolder: Boolean,
     onDismiss: () -> Unit,
     onUrlChange: (String) -> Unit,
     onFileNameChange: (String) -> Unit,
@@ -83,6 +88,7 @@ fun AddDownloadSheet(
     onFetchYtDlp: () -> Unit,
     onSelectPreset: (dev.velo.downloader.extensions.ytdlp.YtDlpFormatPreset) -> Unit,
     onFolderChange: (String?, String?) -> Unit,
+    onSelectStorageTarget: (StorageTarget, String?, String?) -> Unit,
     onStartDownload: () -> Unit
 ) {
     val palette = LocalVeloPalette.current
@@ -90,6 +96,10 @@ fun AddDownloadSheet(
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAdvancedHeaders by remember { mutableStateOf(false) }
+
+    val volumes = remember { StorageVolumeHelper.getAvailableVolumes(context) }
+    val internalVol = remember(volumes) { volumes.firstOrNull { it.isPrimary } }
+    val sdVol = remember(volumes) { volumes.firstOrNull { !it.isPrimary } }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -102,6 +112,24 @@ fun AddDownloadSheet(
                 )
             }
             onFolderChange(uri.toString(), StoragePathFormatter.formatTreeUri(uri))
+        }
+    }
+
+    val sdCardPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                val label = StoragePathFormatter.formatTreeUri(uri)
+                onSelectStorageTarget(StorageTarget.SD_CARD, uri.toString(), label)
+            }
         }
     }
 
@@ -354,13 +382,129 @@ fun AddDownloadSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Storage Volume Selector (Internal Storage vs. SD Card)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val internalSelected = draft.storageTarget == StorageTarget.INTERNAL
+                val internalFree = internalVol?.freeBytes?.takeIf { it > 0L }
+                    ?.let { "${Formatters.formatBytes(it)} free" } ?: "Default"
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (internalSelected) palette.blue.copy(alpha = 0.16f) else palette.cardElevated
+                        )
+                        .border(
+                            width = if (internalSelected) 1.2.dp else 0.5.dp,
+                            color = if (internalSelected) palette.blue else palette.divider,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectStorageTarget(StorageTarget.INTERNAL, null, null) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhoneAndroid,
+                        contentDescription = null,
+                        tint = if (internalSelected) palette.blue else palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Internal",
+                            color = if (internalSelected) palette.blue else palette.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = internalFree,
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                val sdSelected = draft.storageTarget == StorageTarget.SD_CARD
+                val sdAvailable = sdVol != null
+                val sdSub = when {
+                    sdVol != null && sdVol.freeBytes > 0L -> "${Formatters.formatBytes(sdVol.freeBytes)} free"
+                    sdAvailable -> "Tap to choose"
+                    else -> "Not mounted"
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            when {
+                                sdSelected -> palette.green.copy(alpha = 0.16f)
+                                else -> palette.cardElevated
+                            }
+                        )
+                        .border(
+                            width = if (sdSelected) 1.2.dp else 0.5.dp,
+                            color = if (sdSelected) palette.green else palette.divider,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable(enabled = sdAvailable) {
+                            onSelectStorageTarget(StorageTarget.SD_CARD, null, null)
+                            if (!hasSavedSdFolder) {
+                                sdCardPicker.launch(StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol))
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SdCard,
+                        contentDescription = null,
+                        tint = when {
+                            sdSelected -> palette.green
+                            sdAvailable -> palette.textSecondary
+                            else -> palette.textTertiary
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "SD Card",
+                            color = when {
+                                sdSelected -> palette.green
+                                sdAvailable -> palette.textPrimary
+                                else -> palette.textTertiary
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = sdSub,
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             // Save Location selector
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.cardElevated)
-                    .clickable { folderPicker.launch(null) }
+                    .clickable {
+                        if (draft.storageTarget == StorageTarget.SD_CARD && sdVol != null) {
+                            sdCardPicker.launch(StorageVolumeHelper.createFolderPickerIntentForVolume(sdVol))
+                        } else {
+                            folderPicker.launch(null)
+                        }
+                    }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)

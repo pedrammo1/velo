@@ -89,6 +89,9 @@ interface DownloadDao {
     @Query("UPDATE downloads SET totalBytes = :totalBytes WHERE id = :id")
     suspend fun updateTotalBytes(id: Long, totalBytes: Long)
 
+    @Query("UPDATE downloads SET fileName = :fileName WHERE id = :id")
+    suspend fun updateFileName(id: Long, fileName: String)
+
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteDownload(id: Long)
 

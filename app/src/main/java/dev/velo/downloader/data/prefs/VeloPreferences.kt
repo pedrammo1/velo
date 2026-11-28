@@ -29,7 +29,10 @@ data class VeloSettings(
     val autoCategorize: Boolean = true,
     val defaultDownloadFolder: String = "Velo",
     val customDownloadTreeUri: String? = null,
-    val customDownloadFolderLabel: String? = null
+    val customDownloadFolderLabel: String? = null,
+    val sdCardTreeUri: String? = null,
+    val sdCardFolderLabel: String? = null,
+    val preferSdCard: Boolean = false
 )
 
 class VeloPreferences(private val context: Context) {
@@ -44,6 +47,9 @@ class VeloPreferences(private val context: Context) {
         val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
         val CUSTOM_TREE_URI = stringPreferencesKey("custom_tree_uri")
         val CUSTOM_FOLDER_LABEL = stringPreferencesKey("custom_folder_label")
+        val SD_CARD_TREE_URI = stringPreferencesKey("sd_card_tree_uri")
+        val SD_CARD_FOLDER_LABEL = stringPreferencesKey("sd_card_folder_label")
+        val PREFER_SD_CARD = booleanPreferencesKey("prefer_sd_card")
     }
 
     val settingsFlow: Flow<VeloSettings> = context.dataStore.data.map { prefs ->
@@ -59,7 +65,10 @@ class VeloPreferences(private val context: Context) {
             autoCategorize = prefs[Keys.AUTO_CATEGORIZE] ?: true,
             defaultDownloadFolder = prefs[Keys.DOWNLOAD_FOLDER]?.ifBlank { "Velo" } ?: "Velo",
             customDownloadTreeUri = prefs[Keys.CUSTOM_TREE_URI]?.takeIf { it.isNotBlank() },
-            customDownloadFolderLabel = prefs[Keys.CUSTOM_FOLDER_LABEL]?.takeIf { it.isNotBlank() }
+            customDownloadFolderLabel = prefs[Keys.CUSTOM_FOLDER_LABEL]?.takeIf { it.isNotBlank() },
+            sdCardTreeUri = prefs[Keys.SD_CARD_TREE_URI]?.takeIf { it.isNotBlank() },
+            sdCardFolderLabel = prefs[Keys.SD_CARD_FOLDER_LABEL]?.takeIf { it.isNotBlank() },
+            preferSdCard = prefs[Keys.PREFER_SD_CARD] ?: false
         )
     }
 
@@ -105,5 +114,25 @@ class VeloPreferences(private val context: Context) {
                 }
             }
         }
+    }
+
+    suspend fun setSdCardFolder(treeUri: String?, label: String?) {
+        context.dataStore.edit { prefs ->
+            if (treeUri.isNullOrBlank()) {
+                prefs.remove(Keys.SD_CARD_TREE_URI)
+                prefs.remove(Keys.SD_CARD_FOLDER_LABEL)
+            } else {
+                prefs[Keys.SD_CARD_TREE_URI] = treeUri
+                if (!label.isNullOrBlank()) {
+                    prefs[Keys.SD_CARD_FOLDER_LABEL] = label
+                } else {
+                    prefs.remove(Keys.SD_CARD_FOLDER_LABEL)
+                }
+            }
+        }
+    }
+
+    suspend fun setPreferSdCard(prefer: Boolean) {
+        context.dataStore.edit { it[Keys.PREFER_SD_CARD] = prefer }
     }
 }

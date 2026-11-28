@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import dev.velo.downloader.ui.downloads.DownloadsScreen
 import dev.velo.downloader.ui.downloads.DownloadsViewModel
 import dev.velo.downloader.ui.extensions.ExtensionsScreen
 import dev.velo.downloader.ui.extensions.ExtensionsViewModel
+import dev.velo.downloader.ui.files.FilesScreen
 import dev.velo.downloader.ui.settings.SettingsScreen
 import dev.velo.downloader.ui.settings.SettingsViewModel
 import dev.velo.downloader.ui.theme.FloatingGlassTabBar
@@ -49,6 +51,7 @@ import dev.velo.downloader.ui.theme.VeloNavTab
 
 private object VeloRoutes {
     const val DOWNLOADS = "downloads"
+    const val FILES = "files"
     const val BROWSER = "browser"
     const val EXTENSIONS = "extensions"
     const val SETTINGS = "settings"
@@ -87,6 +90,7 @@ fun VeloRootScreen(
     val tabs = remember {
         listOf(
             VeloNavTab(VeloRoutes.DOWNLOADS, "Downloads", Icons.Rounded.ArrowCircleDown),
+            VeloNavTab(VeloRoutes.FILES, "Files", Icons.Rounded.Folder),
             VeloNavTab(VeloRoutes.BROWSER, "Browser", Icons.Rounded.Public),
             VeloNavTab(VeloRoutes.EXTENSIONS, "Extensions", Icons.Rounded.Extension),
             VeloNavTab(VeloRoutes.SETTINGS, "Settings", Icons.Rounded.Tune)
@@ -174,6 +178,20 @@ fun VeloRootScreen(
                                 }
                             )
 
+                            VeloRoutes.FILES -> FilesScreen(
+                                completedItems = downloadsState.completedItems,
+                                hazeState = hazeState,
+                                onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
+                                onOpenWithFile = { item -> downloadsViewModel.openFileWithChooser(context, item) },
+                                onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
+                                onShareMultiple = { list -> downloadsViewModel.shareMultipleFiles(context, list) },
+                                onRenameFile = { item, newName ->
+                                    downloadsViewModel.renameCompletedFile(context, item, newName)
+                                },
+                                onDeleteFile = downloadsViewModel::delete,
+                                onDeleteMultiple = downloadsViewModel::deleteMultiple
+                            )
+
                             VeloRoutes.EXTENSIONS -> ExtensionsScreen(
                                 extensions = extensionsState,
                                 hazeState = hazeState,
@@ -193,7 +211,9 @@ fun VeloRootScreen(
                                 onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
                                 onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
                                 onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
-                                onCustomFolderChange = settingsViewModel::setCustomDownloadFolder
+                                onCustomFolderChange = settingsViewModel::setCustomDownloadFolder,
+                                onSdCardFolderChange = settingsViewModel::setSdCardFolder,
+                                onPreferSdCardChange = settingsViewModel::setPreferSdCard
                             )
                         }
                     }
@@ -223,6 +243,7 @@ fun VeloRootScreen(
             AddDownloadSheet(
                 draft = addDraft,
                 isYtDlpEnabled = downloadsState.isYtDlpEnabled,
+                hasSavedSdFolder = !downloadsState.settings.sdCardTreeUri.isNullOrBlank(),
                 onDismiss = { showAddSheet = false },
                 onUrlChange = downloadsViewModel::updateDraftUrl,
                 onFileNameChange = downloadsViewModel::updateDraftFileName,
@@ -233,6 +254,7 @@ fun VeloRootScreen(
                 onFetchYtDlp = downloadsViewModel::enableAndFetchYtDlp,
                 onSelectPreset = downloadsViewModel::selectYtDlpPreset,
                 onFolderChange = downloadsViewModel::updateDraftFolder,
+                onSelectStorageTarget = downloadsViewModel::selectStorageTarget,
                 onStartDownload = {
                     downloadsViewModel.submitDraft {
                         showAddSheet = false

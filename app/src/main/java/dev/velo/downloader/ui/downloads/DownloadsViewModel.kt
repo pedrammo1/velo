@@ -2,8 +2,6 @@ package dev.velo.downloader.ui.downloads
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.velo.downloader.VeloApp
@@ -11,6 +9,8 @@ import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.engine.FileActionHelper
+import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.ProbeResult
 import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.ytdlp.ExtractedMediaInfo
@@ -31,6 +31,11 @@ enum class DownloadTabFilter(val label: String) {
     QUEUED("Queued")
 }
 
+enum class StorageTarget {
+    INTERNAL,
+    SD_CARD
+}
+
 data class AddSheetDraft(
     val url: String = "",
     val customFileName: String = "",
@@ -47,12 +52,14 @@ data class AddSheetDraft(
     val ytDlpInfo: ExtractedMediaInfo? = null,
     val selectedPreset: YtDlpFormatPreset? = null,
     val ytDlpError: String? = null,
+    val storageTarget: StorageTarget = StorageTarget.INTERNAL,
     val customTreeUri: String? = null,
     val customFolderLabel: String? = null
 )
 
 data class DownloadsUiState(
     val items: List<DownloadWithSegments> = emptyList(),
+    val completedItems: List<DownloadWithSegments> = emptyList(),
     val speedHistory: Map<Long, List<Float>> = emptyMap(),
     val selectedTab: DownloadTabFilter = DownloadTabFilter.ALL,
     val selectedCategory: FileCategory? = null,
@@ -115,8 +122,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         val activeList = allDownloads.map { it.download }.filter { it.isActive }
+        val completedList = allDownloads.filter { it.download.status == DownloadStatus.COMPLETED }
         DownloadsUiState(
             items = filtered,
+            completedItems = completedList,
             speedHistory = speeds,
             selectedTab = tab,
             selectedCategory = cat,
@@ -162,6 +171,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val trimmed = url.trim()
         val currentSettings = uiState.value.settings
+        val useSd = currentSettings.preferSdCard && !currentSettings.sdCardTreeUri.isNullOrBlank()
         _addDraft.value = AddSheetDraft(
             url = trimmed,
             customFileName = fileName,
@@ -170,8 +180,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             userAgent = userAgent,
             cookie = cookie,
             isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed),
-            customTreeUri = currentSettings.customDownloadTreeUri,
-            customFolderLabel = currentSettings.customDownloadFolderLabel
+            storageTarget = if (useSd) StorageTarget.SD_CARD else StorageTarget.INTERNAL,
+            customTreeUri = if (useSd) currentSettings.sdCardTreeUri else currentSettings.customDownloadTreeUri,
+            customFolderLabel = if (useSd) currentSettings.sdCardFolderLabel else currentSettings.customDownloadFolderLabel
         )
         if (trimmed.startsWith("http", ignoreCase = true) && !YtDlpExtension.isLikelyMediaSiteUrl(trimmed)) {
             probeDraftUrl()
@@ -216,6 +227,28 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             customTreeUri = treeUri,
             customFolderLabel = label
         )
+    }
+
+    fun selectStorageTarget(target: StorageTarget, sdUri: String? = null, sdLabel: String? = null) {
+        val currentSettings = uiState.value.settings
+        if (target == StorageTarget.INTERNAL) {
+            _addDraft.value = _addDraft.value.copy(
+                storageTarget = StorageTarget.INTERNAL,
+                customTreeUri = currentSettings.customDownloadTreeUri,
+                customFolderLabel = currentSettings.customDownloadFolderLabel
+            )
+        } else {
+            val resolvedUri = sdUri ?: currentSettings.sdCardTreeUri
+            val resolvedLabel = sdLabel ?: currentSettings.sdCardFolderLabel
+            if (!sdUri.isNullOrBlank()) {
+                viewModelScope.launch { repo.setSdCardFolder(sdUri, resolvedLabel) }
+            }
+            _addDraft.value = _addDraft.value.copy(
+                storageTarget = StorageTarget.SD_CARD,
+                customTreeUri = resolvedUri,
+                customFolderLabel = resolvedLabel ?: "Select SD Card folder"
+            )
+        }
     }
 
     fun selectYtDlpPreset(preset: YtDlpFormatPreset) {
@@ -346,27 +379,43 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun openCompletedFile(context: Context, item: DownloadWithSegments) {
-        val uriStr = item.download.outputUri ?: return
-        val uri = Uri.parse(uriStr)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, item.download.mimeType ?: "*/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Open with"))
-        }
+        FileActionHelper.openFile(
+            context = context,
+            uriString = item.download.outputUri,
+            fileName = item.download.fileName,
+            storedMime = item.download.mimeType,
+            forceChooser = false
+        )
+    }
+
+    fun openFileWithChooser(context: Context, item: DownloadWithSegments) {
+        FileActionHelper.openFile(
+            context = context,
+            uriString = item.download.outputUri,
+            fileName = item.download.fileName,
+            storedMime = item.download.mimeType,
+            forceChooser = true
+        )
     }
 
     fun shareCompletedFile(context: Context, item: DownloadWithSegments) {
-        val uriStr = item.download.outputUri ?: return
-        val uri = Uri.parse(uriStr)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = item.download.mimeType ?: "*/*"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Share ${item.download.fileName}"))
+        FileActionHelper.shareFiles(context, listOf(item.download))
+    }
+
+    fun shareMultipleFiles(context: Context, items: List<DownloadWithSegments>) {
+        FileActionHelper.shareFiles(context, items.map { it.download })
+    }
+
+    fun deleteMultiple(ids: List<Long>, deleteOutputFiles: Boolean) {
+        ids.forEach { coordinator.delete(it, deleteOutputFiles) }
+    }
+
+    fun renameCompletedFile(context: Context, item: DownloadWithSegments, newName: String) {
+        val sanitized = FileCategoryResolver.sanitizeFileName(newName)
+        if (sanitized.isBlank()) return
+        viewModelScope.launch {
+            FileActionHelper.renameFile(context, item.download.outputUri, sanitized)
+            repo.updateFileName(item.download.id, sanitized)
         }
     }
 }
