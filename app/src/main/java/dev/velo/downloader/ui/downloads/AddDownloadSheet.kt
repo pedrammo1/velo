@@ -278,7 +278,7 @@ fun AddDownloadSheet(
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isYtDlpEnabled) "yt-dlp Formats" else "Enable yt-dlp",
+                            text = if (isYtDlpEnabled) "Video Qualities" else "yt-dlp + FFmpeg",
                             maxLines = 1
                         )
                     }
@@ -291,7 +291,7 @@ fun AddDownloadSheet(
                     colors = CardDefaults.cardColors(containerColor = cs.tertiaryContainer)
                 ) {
                     Text(
-                        text = "Media site detected. Tap \"Enable yt-dlp\" above to extract video/audio qualities.",
+                        text = "Media site detected. Tap \"yt-dlp + FFmpeg\" to pick resolution, or Start Download to use the bundled yt-dlp + FFmpeg pack automatically.",
                         color = cs.onTertiaryContainer,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)

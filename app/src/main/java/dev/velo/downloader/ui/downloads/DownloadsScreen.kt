@@ -41,10 +41,12 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -57,7 +59,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +69,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -118,7 +120,6 @@ fun DownloadsScreen(
     onOpenQuickAdd: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
     val fabExpanded by remember {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 }
@@ -129,29 +130,17 @@ fun DownloadsScreen(
     var deleteTarget by remember { mutableStateOf<DownloadWithSegments?>(null) }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         containerColor = cs.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = {
-                    Column {
-                        Text(text = "Velo")
-                        val speedLabel = if (uiState.activeCount > 0) {
-                            "↓ ${Formatters.formatSpeed(uiState.totalActiveSpeed)} • ${uiState.activeCount} active"
-                        } else {
-                            "${uiState.items.size} items"
-                        }
-                        Text(
-                            text = speedLabel,
-                            style = MaterialTheme.typography.labelMedium.merge(
-                                TextStyle(fontFeatureSettings = "tnum")
-                            ),
-                            color = if (uiState.activeCount > 0) cs.primary else cs.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Velo",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 },
                 actions = {
                     FilledTonalIconButton(onClick = onPauseAll) {
@@ -163,8 +152,7 @@ fun DownloadsScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                 },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = cs.background,
                     scrolledContainerColor = cs.surfaceContainer
                 )
@@ -186,9 +174,65 @@ fun DownloadsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Expressive M3 Hero Status Strip
+            item(key = "hero_status") {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (uiState.activeCount > 0) cs.primaryContainer else cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (uiState.activeCount > 0) cs.primary else cs.surfaceContainerHighest,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Speed,
+                                        contentDescription = null,
+                                        tint = if (uiState.activeCount > 0) cs.onPrimary else cs.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = if (uiState.activeCount > 0) {
+                                        "↓ ${Formatters.formatSpeed(uiState.totalActiveSpeed)}"
+                                    } else {
+                                        "Ready to download"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.merge(
+                                        TextStyle(fontFeatureSettings = "tnum")
+                                    ),
+                                    color = if (uiState.activeCount > 0) cs.onPrimaryContainer else cs.onSurface
+                                )
+                                Text(
+                                    text = "${uiState.activeCount} active • ${uiState.completedItems.size} completed",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (uiState.activeCount > 0) {
+                                        cs.onPrimaryContainer.copy(alpha = 0.8f)
+                                    } else {
+                                        cs.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             // Clipboard Detection Card
             item(key = "clipboard_banner") {
                 AnimatedVisibility(
@@ -396,19 +440,24 @@ private fun DownloadCard(
         label = "chevron_rot"
     )
 
-    Card(
+    val isCompleted = dl.status == DownloadStatus.COMPLETED
+
+    Surface(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        color = cs.surfaceContainerLow,
+        tonalElevation = 1.dp,
         modifier = modifier
             .fillMaxWidth()
-            .m3PressScale()
+            .clip(RoundedCornerShape(22.dp))
             .animateContentSize(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .clickable(onClick = onToggleExpand)
+            .clickable {
+                if (isCompleted) onOpen() else onToggleExpand()
+            }
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -483,24 +532,26 @@ private fun DownloadCard(
                     }
                 }
 
-                FilledTonalIconButton(
-                    onClick = {
-                        when {
-                            dl.isActive -> onPause()
-                            dl.status == DownloadStatus.COMPLETED -> onOpen()
-                            else -> onResume()
-                        }
+                if (isCompleted) {
+                    IconButton(onClick = onToggleExpand) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More Options",
+                            tint = cs.onSurfaceVariant
+                        )
                     }
-                ) {
-                    Icon(
-                        imageVector = when {
-                            dl.isActive -> Icons.Rounded.Pause
-                            dl.status == DownloadStatus.COMPLETED -> Icons.AutoMirrored.Rounded.OpenInNew
-                            else -> Icons.Rounded.PlayArrow
-                        },
-                        contentDescription = null,
-                        tint = statusColor
-                    )
+                } else {
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (dl.isActive) onPause() else onResume()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (dl.isActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = statusColor
+                        )
+                    }
                 }
             }
 

@@ -15,7 +15,10 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import dev.velo.downloader.data.db.DownloadEntity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -28,6 +31,7 @@ data class FileChecksums(
 )
 
 object FileActionHelper {
+    private val helperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val EXTENSION_MIME_MAP = mapOf(
         "mp4" to "video/mp4",
@@ -226,41 +230,48 @@ object FileActionHelper {
             return
         }
 
-        val primaryUri = resolveShareableUri(
-            context = context,
-            uriString = uriString,
-            fileName = fileName,
-            copyFallbackToCache = isApk
-        )
-        if (primaryUri == null) {
-            Toast.makeText(context, "File not found on storage", Toast.LENGTH_SHORT).show()
-            return
-        }
+        helperScope.launch {
+            val primaryUri = resolveShareableUri(
+                context = context,
+                uriString = uriString,
+                fileName = fileName,
+                copyFallbackToCache = isApk
+            )
+            if (primaryUri == null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "File not found on storage", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
 
-        if (launchViewIntent(context, primaryUri, fileName, mime, forceChooser)) {
-            return
-        }
+            val launchedPrimary = withContext(Dispatchers.Main) {
+                launchViewIntent(context, primaryUri, fileName, mime, forceChooser)
+            }
+            if (launchedPrimary) return@launch
 
-        // Retry with cached FileProvider URI if direct SAF URI couldn't be read by target viewer
-        val cachedUri = resolveShareableUri(
-            context = context,
-            uriString = uriString,
-            fileName = fileName,
-            copyFallbackToCache = true
-        )
-        if (cachedUri != null && cachedUri != primaryUri &&
-            launchViewIntent(context, cachedUri, fileName, mime, forceChooser)
-        ) {
-            return
-        }
+            val cachedUri = resolveShareableUri(
+                context = context,
+                uriString = uriString,
+                fileName = fileName,
+                copyFallbackToCache = true
+            )
+            if (cachedUri != null && cachedUri != primaryUri) {
+                val launchedCached = withContext(Dispatchers.Main) {
+                    launchViewIntent(context, cachedUri, fileName, mime, forceChooser)
+                }
+                if (launchedCached) return@launch
+            }
 
-        // Final fallback: wildcard chooser
-        val fallbackUri = cachedUri ?: primaryUri
-        if (mime != "*/*" && launchViewIntent(context, fallbackUri, fileName, "*/*", forceChooser = true)) {
-            return
+            val fallbackUri = cachedUri ?: primaryUri
+            val launchedFallback = withContext(Dispatchers.Main) {
+                mime != "*/*" && launchViewIntent(context, fallbackUri, fileName, "*/*", forceChooser = true)
+            }
+            if (!launchedFallback) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "No app found to open $fileName", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
-
-        Toast.makeText(context, "No app found to open $fileName", Toast.LENGTH_SHORT).show()
     }
 
     private fun launchViewIntent(

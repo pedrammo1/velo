@@ -20,101 +20,112 @@ import androidx.compose.ui.unit.sp
 import dev.velo.downloader.data.prefs.ThemeMode
 
 private val VeloLightColorScheme = lightColorScheme(
-    primary = Color(0xFF1A6BFF),
+    primary = Color(0xFF2855C5),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD9E2FF),
-    onPrimaryContainer = Color(0xFF001945),
-    secondary = Color(0xFF006874),
+    primaryContainer = Color(0xFFDCE4FF),
+    onPrimaryContainer = Color(0xFF00174B),
+    secondary = Color(0xFF006A6A),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF97F0FF),
-    onSecondaryContainer = Color(0xFF001F24),
-    tertiary = Color(0xFF6B4FA3),
+    secondaryContainer = Color(0xFF9CF1F0),
+    onSecondaryContainer = Color(0xFF002020),
+    tertiary = Color(0xFF6E4EA2),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFEBDDFF),
-    onTertiaryContainer = Color(0xFF24005A),
+    tertiaryContainer = Color(0xFFEDDCFF),
+    onTertiaryContainer = Color(0xFF270058),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    background = Color(0xFFF9F9FF),
-    onBackground = Color(0xFF191C22),
-    surface = Color(0xFFF9F9FF),
-    onSurface = Color(0xFF191C22),
-    surfaceVariant = Color(0xFFE1E2EC),
-    onSurfaceVariant = Color(0xFF44474F),
-    outline = Color(0xFF74777F),
-    outlineVariant = Color(0xFFC4C6D0),
+    background = Color(0xFFF6F8FC),
+    onBackground = Color(0xFF171B22),
+    surface = Color(0xFFF6F8FC),
+    onSurface = Color(0xFF171B22),
+    surfaceVariant = Color(0xFFE0E3EE),
+    onSurfaceVariant = Color(0xFF454954),
+    outline = Color(0xFF757985),
+    outlineVariant = Color(0xFFC6C9D4),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2F3FA),
-    surfaceContainer = Color(0xFFECEEF5),
-    surfaceContainerHigh = Color(0xFFE6E8EF),
-    surfaceContainerHighest = Color(0xFFE0E2EA)
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFEDF0F7),
+    surfaceContainerHigh = Color(0xFFE5E9F2),
+    surfaceContainerHighest = Color(0xFFDDE2EC)
 )
 
 private val VeloDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFADC6FF),
-    onPrimary = Color(0xFF002E6E),
-    primaryContainer = Color(0xFF00449B),
-    onPrimaryContainer = Color(0xFFD9E2FF),
-    secondary = Color(0xFF78D1E3),
-    onSecondary = Color(0xFF00363D),
-    secondaryContainer = Color(0xFF004F58),
-    onSecondaryContainer = Color(0xFF97F0FF),
-    tertiary = Color(0xFFD3BCFD),
-    onTertiary = Color(0xFF391E72),
-    tertiaryContainer = Color(0xFF51378A),
-    onTertiaryContainer = Color(0xFFEBDDFF),
+    primary = Color(0xFFB4C5FF),
+    onPrimary = Color(0xFF00297A),
+    primaryContainer = Color(0xFF133F9E),
+    onPrimaryContainer = Color(0xFFDCE4FF),
+    secondary = Color(0xFF80D5D4),
+    onSecondary = Color(0xFF003737),
+    secondaryContainer = Color(0xFF004F4F),
+    onSecondaryContainer = Color(0xFF9CF1F0),
+    tertiary = Color(0xFFD7BAFF),
+    onTertiary = Color(0xFF3E1D70),
+    tertiaryContainer = Color(0xFF553688),
+    onTertiaryContainer = Color(0xFFEDDCFF),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF111318),
-    onSurface = Color(0xFFE2E2E9),
-    surfaceVariant = Color(0xFF44474F),
-    onSurfaceVariant = Color(0xFFC4C6D0),
-    outline = Color(0xFF8E9099),
-    outlineVariant = Color(0xFF44474F),
-    surfaceContainerLowest = Color(0xFF0C0E13),
-    surfaceContainerLow = Color(0xFF191C22),
-    surfaceContainer = Color(0xFF1D2026),
-    surfaceContainerHigh = Color(0xFF282A30),
-    surfaceContainerHighest = Color(0xFF33353B)
+    background = Color(0xFF0F1218),
+    onBackground = Color(0xFFE3E6EE),
+    surface = Color(0xFF0F1218),
+    onSurface = Color(0xFFE3E6EE),
+    surfaceVariant = Color(0xFF434752),
+    onSurfaceVariant = Color(0xFFC3C7D4),
+    outline = Color(0xFF8D919E),
+    outlineVariant = Color(0xFF3C404B),
+    surfaceContainerLowest = Color(0xFF0A0D12),
+    surfaceContainerLow = Color(0xFF181C24),
+    surfaceContainer = Color(0xFF1E222B),
+    surfaceContainerHigh = Color(0xFF272C37),
+    surfaceContainerHighest = Color(0xFF323744)
 )
 
 private val VeloTypography = Typography(
     displaySmall = TextStyle(
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.2).sp
+        letterSpacing = (-0.25).sp
     ),
     titleLarge = TextStyle(
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        fontWeight = FontWeight.SemiBold
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold
     ),
     bodyLarge = TextStyle(
         fontSize = 15.sp,
-        lineHeight = 21.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
+        fontSize = 13.5.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.Normal
+    ),
+    labelLarge = TextStyle(
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
@@ -130,7 +141,7 @@ private val VeloTypography = Typography(
 
 private val VeloShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
@@ -162,9 +173,10 @@ fun VeloTheme(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0E1014),
-            surfaceContainer = Color(0xFF15181E),
-            surfaceContainerHigh = Color(0xFF1E222A)
+            surfaceContainerLow = Color(0xFF101318),
+            surfaceContainer = Color(0xFF171B22),
+            surfaceContainerHigh = Color(0xFF202530),
+            surfaceContainerHighest = Color(0xFF2B313F)
         )
     }
 

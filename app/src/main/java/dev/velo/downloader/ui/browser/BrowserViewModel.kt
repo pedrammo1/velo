@@ -49,7 +49,7 @@ data class BrowserUiState(
     val blockedCount: Long = 0L,
     val adBlockRuleCount: Int = 0,
     val whitelistedHosts: Set<String> = emptySet(),
-    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val forceDarkPages: Boolean = true,
     val recentBlockedHosts: List<String> = emptyList(),
     val sniffedMedia: List<SniffedMedia> = emptyList(),

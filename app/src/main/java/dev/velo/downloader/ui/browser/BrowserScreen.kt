@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
@@ -300,21 +301,38 @@ fun BrowserScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            if (!activeTab.isStartPage) {
+                                IconButton(
+                                    onClick = {
+                                        if (currentWebView.canGoBack()) {
+                                            currentWebView.goBack()
+                                        } else {
+                                            viewModel.resetCurrentTabToStartPage()
+                                        }
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = cs.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
                             IconButton(
                                 onClick = {
-                                    if (currentWebView.canGoBack()) {
-                                        currentWebView.goBack()
-                                    } else {
-                                        viewModel.resetCurrentTabToStartPage()
-                                    }
+                                    focusManager.clearFocus()
+                                    isSearchFocused = false
+                                    viewModel.resetCurrentTabToStartPage()
                                 },
-                                enabled = !activeTab.isStartPage,
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = if (!activeTab.isStartPage) cs.onSurface else cs.onSurface.copy(alpha = 0.35f),
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = "Home",
+                                    tint = if (activeTab.isStartPage) cs.primary else cs.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -586,10 +604,6 @@ fun BrowserScreen(
                         searchEngine = uiState.searchEngine,
                         bookmarks = uiState.bookmarks,
                         history = uiState.history,
-                        onFocusSearch = {
-                            isSearchFocused = true
-                            runCatching { searchFocusRequester.requestFocus() }
-                        },
                         onSelectUrl = { navigateTo(it) },
                         onOpenPrivacyReport = { showPrivacySheet = true },
                         onAddBookmark = viewModel::addBookmark,

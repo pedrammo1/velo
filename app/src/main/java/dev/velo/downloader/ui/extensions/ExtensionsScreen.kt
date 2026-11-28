@@ -30,32 +30,29 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.ExtensionUiState
 import dev.velo.downloader.extensions.adblock.AdBlockExtension
 import dev.velo.downloader.ui.theme.M3Switch
-import dev.velo.downloader.ui.theme.m3PressScale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,29 +66,22 @@ fun ExtensionsScreen(
     onToggleAdBlockList: (String) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val enabledCount = extensions.count { it.entity.enabled }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         containerColor = cs.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = {
-                    Column {
-                        Text("Extensions")
-                        Text(
-                            text = "$enabledCount of ${extensions.size} modular engines active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Modules",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = cs.background,
                     scrolledContainerColor = cs.surfaceContainer
                 )
@@ -102,9 +92,17 @@ fun ExtensionsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item(key = "modules_subtitle") {
+                Text(
+                    text = "$enabledCount of ${extensions.size} modular engines active • yt-dlp & FFmpeg bundled in one pack",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
             items(extensions, key = { it.descriptor.id }) { state ->
                 ExtensionCard(
                     state = state,
@@ -143,12 +141,12 @@ private fun ExtensionCard(
         else -> Triple(Icons.Rounded.Radar, cs.primaryContainer, cs.onPrimaryContainer)
     }
 
-    Card(
+    Surface(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+        color = cs.surfaceContainerLow,
+        tonalElevation = 1.dp,
         modifier = modifier
             .fillMaxWidth()
-            .m3PressScale()
             .animateContentSize(
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -196,11 +194,20 @@ private fun ExtensionCard(
                     )
                 }
 
-                if (state.isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                } else {
-                    M3Switch(checked = entity.enabled, onCheckedChange = onToggle)
-                }
+                M3Switch(
+                    checked = entity.enabled || state.isBusy,
+                    onCheckedChange = { next ->
+                        if (!state.isBusy) onToggle(next)
+                    }
+                )
+            }
+
+            if (state.isBusy) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                )
             }
 
             val updatedSuffix = if (entity.lastUpdatedMillis > 0L) {

@@ -1,11 +1,15 @@
 package dev.velo.downloader
 
 import dev.velo.downloader.data.prefs.ProxyType
+import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
+import dev.velo.downloader.extensions.sniffer.MediaSnifferExtension
 import dev.velo.downloader.ui.common.Formatters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormattersTest {
@@ -43,6 +47,46 @@ class FormattersTest {
         assertEquals(
             "socks5://10.0.0.2:1080",
             VeloSettings(proxyEnabled = true, proxyType = ProxyType.SOCKS, proxyHost = "10.0.0.2", proxyPort = 1080).buildProxyUriOrNull()
+        )
+    }
+
+    @Test
+    fun defaultsSearchEngineToDuckDuckGo() {
+        assertEquals(SearchEngine.DUCKDUCKGO, VeloSettings().searchEngine)
+        assertEquals(SearchEngine.DUCKDUCKGO, SearchEngine.fromIdOrName(null))
+    }
+
+    @Test
+    fun snifferDetectsQualityFiltersAdsAndCleansTitles() {
+        assertEquals(
+            "720p HD",
+            MediaSnifferExtension.detectQualityLabel(
+                "https://dl.movies.example/Inception.2010.720p.WEB-DL.mp4",
+                "Inception.2010.720p.WEB-DL.mp4",
+                "mp4"
+            )
+        )
+        assertEquals(
+            "1080p HD",
+            MediaSnifferExtension.detectQualityLabel(
+                "https://cdn.example/video_1080p.mkv",
+                "video_1080p.mkv",
+                "mkv"
+            )
+        )
+        assertEquals(
+            "HLS Stream",
+            MediaSnifferExtension.detectQualityLabel(
+                "https://stream.example/master.m3u8",
+                "master.m3u8",
+                "m3u8"
+            )
+        )
+        assertTrue(MediaSnifferExtension.isLikelyAdOrJunkMedia("https://cdn.example/ads/preroll_promo.mp4"))
+        assertFalse(MediaSnifferExtension.isLikelyAdOrJunkMedia("https://dl2.film.example/Movie.720p.mp4"))
+        assertEquals(
+            "Inception 2010 720p WEB DL",
+            MediaSnifferExtension.buildCleanDisplayTitle("Inception.2010.720p.WEB-DL.mp4")
         )
     }
 }

@@ -7,8 +7,8 @@
   Modern Material 3 (Material You) Android Download Manager with Multi-Segment Acceleration, FOSS-Grade AdGuard Browser, and Modular yt-dlp Extensions.
 </p>
 
-## Highlights (v2.0.0)
-- **Material 3 Expressive UI**: Dynamic Color (Material You on Android 12+), AMOLED Pure Black option, `LargeTopAppBar`, collapsing FABs, tactile spring press animations, and smooth transitions across Queue, Files, Browser, Modules, and Settings.
+## Highlights (v2.1.0)
+- **Authentic Material 3 Expressive UI**: Dynamic Color (Material You on Android 12+), AMOLED Pure Black option, swipeable `HorizontalPager` tabs, crisp `TopAppBar` headers, expressive hero status cards, and 120fps scrolling.
 - **IDM-Grade Kotlin Download Engine**:
   - Up to **16 parallel HTTP Range segments** per download with thread-safe positional `FileChannel` writes.
   - **Batch Multi-URL Downloader** to paste & queue dozens of links at once.

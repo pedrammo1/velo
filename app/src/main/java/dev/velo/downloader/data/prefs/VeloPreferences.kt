@@ -33,10 +33,10 @@ enum class SearchEngine(
 
     companion object {
         fun fromIdOrName(value: String?): SearchEngine {
-            if (value.isNullOrBlank()) return GOOGLE
+            if (value.isNullOrBlank()) return DUCKDUCKGO
             return entries.firstOrNull {
                 it.id.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
-            } ?: GOOGLE
+            } ?: DUCKDUCKGO
         }
     }
 }
@@ -69,7 +69,7 @@ data class VeloSettings(
     val sdCardTreeUri: String? = null,
     val sdCardFolderLabel: String? = null,
     val preferSdCard: Boolean = false,
-    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val browserForceDark: Boolean = true,
     val enabledAdBlockLists: Set<String> = DEFAULT_ADBLOCK_LIST_IDS,
     val adBlockWhitelistedHosts: Set<String> = emptySet(),

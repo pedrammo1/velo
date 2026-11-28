@@ -1,22 +1,17 @@
 package dev.velo.downloader.ui.navigation
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Extension
@@ -31,6 +26,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -40,15 +36,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.velo.downloader.ui.browser.BrowserScreen
@@ -61,6 +55,7 @@ import dev.velo.downloader.ui.extensions.ExtensionsViewModel
 import dev.velo.downloader.ui.files.FilesScreen
 import dev.velo.downloader.ui.settings.SettingsScreen
 import dev.velo.downloader.ui.settings.SettingsViewModel
+import kotlinx.coroutines.launch
 
 private enum class VeloTab(
     val label: String,
@@ -83,9 +78,14 @@ fun VeloRootScreen(
     extensionsViewModel: ExtensionsViewModel = viewModel(),
     settingsViewModel: SettingsViewModel = viewModel()
 ) {
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableStateOf(VeloTab.DOWNLOADS) }
+    val pagerState = rememberPagerState(
+        initialPage = VeloTab.DOWNLOADS.ordinal,
+        pageCount = { VeloTab.entries.size }
+    )
     var showAddSheet by remember { mutableStateOf(false) }
     var isBrowserImmersive by remember { mutableStateOf(false) }
 
@@ -99,20 +99,17 @@ fun VeloRootScreen(
     LaunchedEffect(sharedIncomingUrl) {
         if (!sharedIncomingUrl.isNullOrBlank()) {
             downloadsViewModel.prepareNewDraft(url = sharedIncomingUrl)
-            selectedTab = VeloTab.DOWNLOADS
+            pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
             showAddSheet = true
             onConsumedIncomingUrl()
         }
     }
 
-    val isBrowserActive = selectedTab == VeloTab.BROWSER
-    val browserAlpha by animateFloatAsState(
-        targetValue = if (isBrowserActive) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
-        label = "browser_layer_alpha"
-    )
+    val currentTab = VeloTab.entries[pagerState.currentPage]
+    val isBrowserActive = currentTab == VeloTab.BROWSER
 
     Scaffold(
+        containerColor = cs.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             AnimatedVisibility(
@@ -120,12 +117,27 @@ fun VeloRootScreen(
                 enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
                 exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
             ) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = cs.surfaceContainer,
+                    tonalElevation = 0.dp
+                ) {
                     VeloTab.entries.forEach { tab ->
-                        val selected = selectedTab == tab
+                        val selected = currentTab == tab
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                if (pagerState.currentPage != tab.ordinal) {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            page = tab.ordinal,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                }
+                            },
                             icon = {
                                 val iconVector = if (selected) tab.selectedIcon else tab.unselectedIcon
                                 if (tab == VeloTab.DOWNLOADS && downloadsState.activeCount > 0) {
@@ -153,19 +165,52 @@ fun VeloRootScreen(
             }
         }
     ) { innerPadding ->
-        Box(
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 4,
+            userScrollEnabled = !(isBrowserActive && isBrowserImmersive),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) {
-            // Kept-alive Browser layer so open tabs & WebViews preserve state across tab switches
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(if (isBrowserActive) 1f else 0f)
-                    .graphicsLayer { alpha = browserAlpha }
-            ) {
-                BrowserScreen(
+        ) { pageIndex ->
+            when (VeloTab.entries[pageIndex]) {
+                VeloTab.DOWNLOADS -> DownloadsScreen(
+                    uiState = downloadsState,
+                    onSelectTab = downloadsViewModel::selectTab,
+                    onSelectCategory = downloadsViewModel::selectCategory,
+                    onPause = downloadsViewModel::pause,
+                    onResume = downloadsViewModel::resume,
+                    onPauseAll = downloadsViewModel::pauseAll,
+                    onResumeAll = downloadsViewModel::resumeAll,
+                    onDelete = downloadsViewModel::delete,
+                    onRefreshLink = downloadsViewModel::refreshLink,
+                    onOpenClipboardUrl = { url ->
+                        downloadsViewModel.prepareNewDraft(url = url)
+                        showAddSheet = true
+                    },
+                    onDismissClipboard = downloadsViewModel::dismissClipboardBanner,
+                    onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
+                    onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
+                    onOpenQuickAdd = {
+                        downloadsViewModel.prepareNewDraft()
+                        showAddSheet = true
+                    }
+                )
+
+                VeloTab.FILES -> FilesScreen(
+                    completedItems = downloadsState.completedItems,
+                    onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
+                    onOpenWithFile = { item -> downloadsViewModel.openFileWithChooser(context, item) },
+                    onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
+                    onShareMultiple = { list -> downloadsViewModel.shareMultipleFiles(context, list) },
+                    onRenameFile = { item, newName ->
+                        downloadsViewModel.renameCompletedFile(context, item, newName)
+                    },
+                    onDeleteFile = downloadsViewModel::delete,
+                    onDeleteMultiple = downloadsViewModel::deleteMultiple
+                )
+
+                VeloTab.BROWSER -> BrowserScreen(
                     isActive = isBrowserActive,
                     themeMode = settingsState.themeMode,
                     uiState = browserState,
@@ -182,111 +227,35 @@ fun VeloRootScreen(
                         showAddSheet = true
                     }
                 )
-            }
 
-            if (!isBrowserActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(2f)
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Final)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            }
-                        }
-                ) {
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = {
-                            val forward = targetState.ordinal > initialState.ordinal
-                            val slideOffset: (Int) -> Int = { width ->
-                                if (forward) width / 8 else -width / 8
-                            }
-                            (slideInHorizontally(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                initialOffsetX = slideOffset
-                            ) + fadeIn(tween(220))) togetherWith (
-                                slideOutHorizontally(
-                                    animationSpec = tween(160),
-                                    targetOffsetX = { width -> if (forward) -width / 10 else width / 10 }
-                                ) + fadeOut(tween(150))
-                                )
-                        },
-                        label = "m3_shared_axis_tabs"
-                    ) { tab ->
-                        when (tab) {
-                            VeloTab.DOWNLOADS -> DownloadsScreen(
-                                uiState = downloadsState,
-                                onSelectTab = downloadsViewModel::selectTab,
-                                onSelectCategory = downloadsViewModel::selectCategory,
-                                onPause = downloadsViewModel::pause,
-                                onResume = downloadsViewModel::resume,
-                                onPauseAll = downloadsViewModel::pauseAll,
-                                onResumeAll = downloadsViewModel::resumeAll,
-                                onDelete = downloadsViewModel::delete,
-                                onRefreshLink = downloadsViewModel::refreshLink,
-                                onOpenClipboardUrl = { url ->
-                                    downloadsViewModel.prepareNewDraft(url = url)
-                                    showAddSheet = true
-                                },
-                                onDismissClipboard = downloadsViewModel::dismissClipboardBanner,
-                                onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
-                                onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
-                                onOpenQuickAdd = {
-                                    downloadsViewModel.prepareNewDraft()
-                                    showAddSheet = true
-                                }
-                            )
+                VeloTab.EXTENSIONS -> ExtensionsScreen(
+                    extensions = extensionsState,
+                    enabledAdBlockLists = enabledAdBlockLists,
+                    onToggle = extensionsViewModel::toggle,
+                    onChannelChange = extensionsViewModel::setChannel,
+                    onAutoUpdateChange = extensionsViewModel::setAutoUpdate,
+                    onUpdateNow = extensionsViewModel::updateNow,
+                    onToggleAdBlockList = extensionsViewModel::toggleAdBlockList
+                )
 
-                            VeloTab.FILES -> FilesScreen(
-                                completedItems = downloadsState.completedItems,
-                                onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
-                                onOpenWithFile = { item -> downloadsViewModel.openFileWithChooser(context, item) },
-                                onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
-                                onShareMultiple = { list -> downloadsViewModel.shareMultipleFiles(context, list) },
-                                onRenameFile = { item, newName ->
-                                    downloadsViewModel.renameCompletedFile(context, item, newName)
-                                },
-                                onDeleteFile = downloadsViewModel::delete,
-                                onDeleteMultiple = downloadsViewModel::deleteMultiple
-                            )
-
-                            VeloTab.EXTENSIONS -> ExtensionsScreen(
-                                extensions = extensionsState,
-                                enabledAdBlockLists = enabledAdBlockLists,
-                                onToggle = extensionsViewModel::toggle,
-                                onChannelChange = extensionsViewModel::setChannel,
-                                onAutoUpdateChange = extensionsViewModel::setAutoUpdate,
-                                onUpdateNow = extensionsViewModel::updateNow,
-                                onToggleAdBlockList = extensionsViewModel::toggleAdBlockList
-                            )
-
-                            VeloTab.SETTINGS -> SettingsScreen(
-                                settings = settingsState,
-                                onThemeModeChange = settingsViewModel::setThemeMode,
-                                onDynamicColorChange = settingsViewModel::setDynamicColor,
-                                onAmoledBlackChange = settingsViewModel::setAmoledBlack,
-                                onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
-                                onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
-                                onWifiOnlyChange = settingsViewModel::setWifiOnly,
-                                onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
-                                onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
-                                onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
-                                onCustomFolderChange = settingsViewModel::setCustomDownloadFolder,
-                                onSdCardFolderChange = settingsViewModel::setSdCardFolder,
-                                onPreferSdCardChange = settingsViewModel::setPreferSdCard,
-                                onSearchEngineChange = settingsViewModel::setSearchEngine,
-                                onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
-                                onProxyConfigChange = settingsViewModel::setProxyConfig
-                            )
-
-                            VeloTab.BROWSER -> Unit
-                        }
-                    }
-                }
+                VeloTab.SETTINGS -> SettingsScreen(
+                    settings = settingsState,
+                    onThemeModeChange = settingsViewModel::setThemeMode,
+                    onDynamicColorChange = settingsViewModel::setDynamicColor,
+                    onAmoledBlackChange = settingsViewModel::setAmoledBlack,
+                    onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
+                    onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
+                    onWifiOnlyChange = settingsViewModel::setWifiOnly,
+                    onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
+                    onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
+                    onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
+                    onCustomFolderChange = settingsViewModel::setCustomDownloadFolder,
+                    onSdCardFolderChange = settingsViewModel::setSdCardFolder,
+                    onPreferSdCardChange = settingsViewModel::setPreferSdCard,
+                    onSearchEngineChange = settingsViewModel::setSearchEngine,
+                    onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
+                    onProxyConfigChange = settingsViewModel::setProxyConfig
+                )
             }
         }
 
@@ -311,13 +280,17 @@ fun VeloRootScreen(
                 onStartDownload = {
                     downloadsViewModel.submitDraft {
                         showAddSheet = false
-                        selectedTab = VeloTab.DOWNLOADS
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
+                        }
                     }
                 },
                 onStartBatchDownload = {
                     downloadsViewModel.submitBatchDraft {
                         showAddSheet = false
-                        selectedTab = VeloTab.DOWNLOADS
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
+                        }
                     }
                 }
             )

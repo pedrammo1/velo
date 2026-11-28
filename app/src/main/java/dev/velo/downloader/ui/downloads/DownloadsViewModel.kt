@@ -297,7 +297,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun enableAndFetchYtDlp() {
-        val cleanUrl = _addDraft.value.url.trim()
+        val current = _addDraft.value
+        if (current.isExtractingYtDlp) return
+        val cleanUrl = current.url.trim()
         if (!cleanUrl.startsWith("http")) return
         viewModelScope.launch {
             _addDraft.value = _addDraft.value.copy(
@@ -341,6 +343,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             val ytInfo = draft.ytDlpInfo
             val preset = draft.selectedPreset
             if (ytInfo != null && preset != null) {
+                if (!extensions.isEnabled(ExtensionIds.YT_DLP)) {
+                    extensions.toggleExtension(ExtensionIds.YT_DLP, true)
+                }
                 coordinator.enqueueYtDlpDownload(
                     url = cleanUrl,
                     title = draft.customFileName.ifBlank { ytInfo.title },
@@ -351,7 +356,11 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
-            } else if (draft.isLikelyMediaSite && extensions.isEnabled(ExtensionIds.YT_DLP)) {
+            } else if (draft.isLikelyMediaSite) {
+                // Auto-enable unified yt-dlp + FFmpeg pack smoothly for media sites
+                if (!extensions.isEnabled(ExtensionIds.YT_DLP)) {
+                    extensions.toggleExtension(ExtensionIds.YT_DLP, true)
+                }
                 val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
                 coordinator.enqueueYtDlpDownload(
                     url = cleanUrl,

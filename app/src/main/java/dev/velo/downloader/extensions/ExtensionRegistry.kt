@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 class ExtensionRegistry(
@@ -25,18 +27,22 @@ class ExtensionRegistry(
     private val okHttpClient: OkHttpClient,
     val ytDlp: YtDlpExtension = YtDlpExtension(),
     val adBlock: AdBlockExtension = AdBlockExtension(),
-    val mediaSniffer: MediaSnifferExtension = MediaSnifferExtension()
+    val mediaSniffer: MediaSnifferExtension = MediaSnifferExtension(
+        okHttpClient = okHttpClient,
+        adBlockCheck = { url, pageHost -> adBlock.shouldBlock(url, pageHost, enabled = true) }
+    )
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val toggleMutex = Mutex()
     private val busyMap = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val messageMap = MutableStateFlow<Map<String, String?>>(emptyMap())
 
     val descriptors: List<ExtensionDescriptor> = listOf(
         ExtensionDescriptor(
             id = ExtensionIds.YT_DLP,
-            title = "yt-dlp Media Engine",
-            subtitle = "Extract & merge video/audio from 1000+ sites with FFmpeg",
-            badge = "Optional Module",
+            title = "yt-dlp + FFmpeg Pack",
+            subtitle = "All-in-one video & audio engine (FFmpeg bundled together)",
+            badge = "Bundled Pack",
             defaultEnabled = false,
             supportsOnlineUpdate = true
         ),
@@ -141,13 +147,14 @@ class ExtensionRegistry(
         return descriptors.firstOrNull { it.id == id }?.defaultEnabled ?: false
     }
 
-    suspend fun toggleExtension(id: String, enabled: Boolean) {
+    suspend fun toggleExtension(id: String, enabled: Boolean) = toggleMutex.withLock {
         val current = repository.getExtension(id) ?: ExtensionEntity(
             id = id,
             enabled = enabled
         )
         if (id == ExtensionIds.YT_DLP && enabled) {
-            setBusy(id, true, "Initializing Python & FFmpeg runtime...")
+            if (busyMap.value[id] == true) return@withLock
+            setBusy(id, true, "Preparing yt-dlp & FFmpeg bundle (first-time setup)...")
             val result = ytDlp.ensureInitialized(context)
             result.onSuccess { version ->
                 repository.upsertExtension(
@@ -156,7 +163,7 @@ class ExtensionRegistry(
                         installedVersion = version
                     )
                 )
-                setBusy(id, false, "Ready ($version)")
+                setBusy(id, false, "Active • yt-dlp $version + FFmpeg ready")
             }.onFailure { err ->
                 val detail = listOfNotNull(err.message, err.cause?.message)
                     .distinct()

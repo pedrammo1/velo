@@ -71,7 +71,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -81,6 +80,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,7 +138,6 @@ fun FilesScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<FileCategory?>(null) }
@@ -179,24 +178,17 @@ fun FilesScreen(
     }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         containerColor = cs.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = {
-                    Column {
-                        Text("Files")
-                        Text(
-                            text = "${completedItems.size} files • ${Formatters.formatBytes(totalBytes)}",
-                            style = MaterialTheme.typography.labelMedium.merge(
-                                TextStyle(fontFeatureSettings = "tnum")
-                            ),
-                            color = cs.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Files",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 },
                 actions = {
                     FilledTonalIconButton(
@@ -250,8 +242,7 @@ fun FilesScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                 },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = cs.background,
                     scrolledContainerColor = cs.surfaceContainer
                 )
@@ -265,9 +256,17 @@ fun FilesScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        text = "${completedItems.size} downloaded files • ${Formatters.formatBytes(totalBytes)}",
+                        style = MaterialTheme.typography.labelMedium.merge(
+                            TextStyle(fontFeatureSettings = "tnum")
+                        ),
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },

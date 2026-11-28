@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -68,9 +68,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,11 +92,12 @@ import dev.velo.downloader.data.db.BookmarkEntity
 import dev.velo.downloader.data.db.HistoryEntity
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.extensions.sniffer.SniffedMedia
+import dev.velo.downloader.extensions.sniffer.SniffedMediaType
+import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.theme.M3SettingsCard
 import dev.velo.downloader.ui.theme.M3SettingsDivider
 import dev.velo.downloader.ui.theme.M3SettingsItem
 import dev.velo.downloader.ui.theme.M3Switch
-import dev.velo.downloader.ui.theme.m3PressScale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -104,7 +109,6 @@ fun BrowserStartPage(
     searchEngine: SearchEngine,
     bookmarks: List<BookmarkEntity>,
     history: List<HistoryEntity>,
-    onFocusSearch: () -> Unit,
     onSelectUrl: (String) -> Unit,
     onOpenPrivacyReport: () -> Unit,
     onAddBookmark: (title: String, url: String) -> Unit,
@@ -120,7 +124,7 @@ fun BrowserStartPage(
             .fillMaxSize()
             .background(cs.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Row(
@@ -131,14 +135,14 @@ fun BrowserStartPage(
             Column {
                 Text(
                     text = if (isPrivate) "Private Tab" else "Velo Browser",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = cs.onBackground
                 )
                 Text(
                     text = if (isPrivate) {
                         "History & third-party cookies are isolated"
                     } else {
-                        "AdGuard Shield ($ruleCount rules) • Media Sniffer"
+                        "Search via ${searchEngine.label} • AdGuard Shield active"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant
@@ -161,40 +165,14 @@ fun BrowserStartPage(
             }
         }
 
-        // Material 3 Search Launcher Pill
-        Surface(
-            shape = CircleShape,
-            color = cs.surfaceContainerHigh,
-            tonalElevation = 2.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .m3PressScale()
-                .clip(CircleShape)
-                .clickable(onClick = onFocusSearch)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = cs.primary)
-                Text(
-                    text = "Search ${searchEngine.label} or enter URL...",
-                    color = cs.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
-        }
-
-        // AdGuard Privacy Report Card
+        // AdGuard Privacy Report Card (single clean card — no duplicate search bar!)
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
                 containerColor = if (adBlockEnabled) cs.secondaryContainer else cs.surfaceContainerLow
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .m3PressScale()
                 .clickable(onClick = onOpenPrivacyReport)
         ) {
             Row(
@@ -203,7 +181,7 @@ fun BrowserStartPage(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = if (adBlockEnabled) cs.secondary else cs.surfaceContainerHighest,
                     modifier = Modifier.size(46.dp)
                 ) {
@@ -224,7 +202,7 @@ fun BrowserStartPage(
                     Text(
                         text = "$blockedCount blocked this session • $ruleCount active rules",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (adBlockEnabled) cs.onSecondaryContainer.copy(alpha = 0.8f) else cs.onSurfaceVariant
+                        color = if (adBlockEnabled) cs.onSecondaryContainer.copy(alpha = 0.85f) else cs.onSurfaceVariant
                     )
                 }
             }
@@ -260,12 +238,13 @@ fun BrowserStartPage(
                     ) {
                         rowItems.forEach { bm ->
                             val badgeColor = Color(bm.colorHex)
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = cs.surfaceContainerLow,
+                                tonalElevation = 1.dp,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .m3PressScale()
+                                    .clip(RoundedCornerShape(22.dp))
                                     .combinedClickable(
                                         onClick = { onSelectUrl(bm.url) },
                                         onLongClick = { bookmarkToDelete = bm }
@@ -420,6 +399,7 @@ fun BrowserStartPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserTabGridOverlay(
     tabs: List<BrowserTab>,
@@ -446,11 +426,18 @@ fun BrowserTabGridOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${tabs.size} ${if (tabs.size == 1) "Tab" else "Tabs"}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = cs.onBackground
-                    )
+                    Column {
+                        Text(
+                            text = "${tabs.size} ${if (tabs.size == 1) "Tab" else "Tabs"}",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = cs.onBackground
+                        )
+                        Text(
+                            text = "Swipe left or right on any tab to close",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                     FilledTonalButton(onClick = onDone) {
                         Text("Done")
                     }
@@ -466,90 +453,119 @@ fun BrowserTabGridOverlay(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(tabs, key = { it.id }) { tab ->
-                        val isSelected = tab.id == activeTabId
-                        val border = when {
-                            isSelected && tab.isPrivate -> BorderStroke(2.dp, cs.tertiary)
-                            isSelected -> BorderStroke(2.dp, cs.primary)
-                            else -> null
+                        val dismissState = rememberSwipeToDismissBoxState()
+                        LaunchedEffect(dismissState.currentValue) {
+                            if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+                                onCloseTab(tab.id)
+                            }
                         }
-                        Card(
-                            shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
-                            border = border,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(168.dp)
-                                .m3PressScale()
-                                .clickable { onSelectTab(tab.id) }
+
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = true,
+                            enableDismissFromEndToStart = true,
+                            modifier = Modifier.animateItem(),
+                            backgroundContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(cs.errorContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Close Tab",
+                                        tint = cs.onErrorContainer,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
                         ) {
-                            Column(
+                            val isSelected = tab.id == activeTabId
+                            val border = when {
+                                isSelected && tab.isPrivate -> BorderStroke(2.dp, cs.tertiary)
+                                isSelected -> BorderStroke(2.dp, cs.primary)
+                                else -> null
+                            }
+                            Card(
+                                shape = RoundedCornerShape(22.dp),
+                                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                                border = border,
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
+                                    .fillMaxWidth()
+                                    .height(168.dp)
+                                    .clickable { onSelectTab(tab.id) }
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = if (tab.isPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
-                                            contentDescription = null,
-                                            tint = if (tab.isPrivate) cs.tertiary else cs.primary,
-                                            modifier = Modifier.size(16.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (tab.isPrivate) Icons.Rounded.VisibilityOff else Icons.Rounded.Public,
+                                                contentDescription = null,
+                                                tint = if (tab.isPrivate) cs.tertiary else cs.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = BrowserViewModel.extractDomainLabel(tab.url),
+                                                color = cs.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onCloseTab(tab.id) },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "Close Tab",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = tab.title,
+                                            color = cs.onSurface,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = BrowserViewModel.extractDomainLabel(tab.url),
+                                            text = if (tab.isStartPage) "Velo Start Page" else tab.url,
                                             color = cs.onSurfaceVariant,
                                             style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { onCloseTab(tab.id) },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = "Close Tab",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
 
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = tab.title,
-                                        color = cs.onSurface,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (tab.isStartPage) "Velo Start Page" else tab.url,
-                                        color = cs.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (tab.isPrivate) {
-                                        Badge(containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) {
-                                            Text("Private")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (tab.isPrivate) {
+                                            Badge(containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer) {
+                                                Text("Private")
+                                            }
                                         }
-                                    }
-                                    if (tab.desktopMode) {
-                                        Badge(containerColor = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
-                                            Text("Desktop")
+                                        if (tab.desktopMode) {
+                                            Badge(containerColor = cs.secondaryContainer, contentColor = cs.onSecondaryContainer) {
+                                                Text("Desktop")
+                                            }
                                         }
                                     }
                                 }
@@ -764,7 +780,6 @@ fun BrowserMoreMenuSheet(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
 
-            // Chrome-style Quick Action Strip
             if (!tab.isStartPage) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -850,7 +865,6 @@ fun BrowserMoreMenuSheet(
                 )
             }
 
-            // Search Engine Picker
             M3SettingsCard(title = "Search Engine") {
                 Row(
                     modifier = Modifier
@@ -1024,55 +1038,107 @@ fun SniffedMediaSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Detected Media (${sniffedMedia.size})",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = cs.onSurface
-                )
+                Column {
+                    Text(
+                        text = "Detected Downloads (${sniffedMedia.size})",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = cs.onSurface
+                    )
+                    Text(
+                        text = "Ad links & tiny clips are automatically filtered",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                }
                 TextButton(onClick = onClear) {
                     Text("Clear", color = cs.error)
                 }
             }
 
             LazyColumn(
-                modifier = Modifier.height(280.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.height(320.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(sniffedMedia, key = { it.url }) { media ->
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
+                    val primaryPill = media.qualityLabel ?: media.type.badge
+                    val pillContainer = when (media.type) {
+                        SniffedMediaType.VIDEO -> cs.primaryContainer
+                        SniffedMediaType.STREAM -> cs.tertiaryContainer
+                        SniffedMediaType.AUDIO -> cs.secondaryContainer
+                        else -> cs.surfaceContainerHighest
+                    }
+                    val pillContent = when (media.type) {
+                        SniffedMediaType.VIDEO -> cs.onPrimaryContainer
+                        SniffedMediaType.STREAM -> cs.onTertiaryContainer
+                        SniffedMediaType.AUDIO -> cs.onSecondaryContainer
+                        else -> cs.onSurface
+                    }
+
+                    val sizeLabel = when {
+                        media.sizeBytes > 0L -> Formatters.formatBytes(media.sizeBytes)
+                        media.isProbingSize -> "Checking size..."
+                        media.type == SniffedMediaType.STREAM -> "Adaptive stream"
+                        else -> "Size unknown"
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cs.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .m3PressScale()
+                            .clip(RoundedCornerShape(18.dp))
                             .clickable { onSelectMedia(media) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Badge(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
-                                Text(media.type.badge)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = pillContainer
+                            ) {
                                 Text(
-                                    text = media.fileName,
+                                    text = primaryPill,
+                                    color = pillContent,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = media.displayTitle,
                                     color = cs.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = media.url,
-                                    color = cs.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "${media.formatLabel} • $sizeLabel",
+                                    color = cs.primary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
                                 )
+                                if (media.host.isNotBlank()) {
+                                    Text(
+                                        text = media.host,
+                                        color = cs.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Icon(Icons.Rounded.Download, contentDescription = "Download", tint = cs.primary)
+
+                            FilledTonalIconButton(onClick = { onSelectMedia(media) }) {
+                                Icon(Icons.Rounded.Download, contentDescription = "Download")
+                            }
                         }
                     }
                 }
