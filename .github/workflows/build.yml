@@ -30,9 +30,12 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Decode Release Keystore
-        if: ${{ secrets.VELO_KEYSTORE_BASE64 != '' }}
+        env:
+          VELO_KEYSTORE_BASE64: ${{ secrets.VELO_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.VELO_KEYSTORE_BASE64 }}" | base64 --decode > "${{ runner.temp }}/velo-release.p12"
+          if [ -n "$VELO_KEYSTORE_BASE64" ]; then
+            echo "$VELO_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/velo-release.p12"
+          fi
 
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
