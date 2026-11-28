@@ -16,6 +16,9 @@ class AdBlockExtension(
     private val _blockedSessionCount = MutableStateFlow(0L)
     val blockedSessionCount: StateFlow<Long> = _blockedSessionCount.asStateFlow()
 
+    private val _recentBlockedHosts = MutableStateFlow<List<String>>(emptyList())
+    val recentBlockedHosts: StateFlow<List<String>> = _recentBlockedHosts.asStateFlow()
+
     companion object {
         private val FILTER_LIST_URLS = listOf(
             "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
@@ -71,6 +74,13 @@ class AdBlockExtension(
         val blocked = engine.shouldBlock(url, pageHost)
         if (blocked) {
             _blockedSessionCount.value = engine.blockedCount
+            val host = AdBlockEngine.extractHost(url)
+            if (!host.isNullOrBlank()) {
+                val current = _recentBlockedHosts.value
+                if (current.firstOrNull() != host) {
+                    _recentBlockedHosts.value = (listOf(host) + current.filterNot { it == host }).take(30)
+                }
+            }
         }
         return blocked
     }

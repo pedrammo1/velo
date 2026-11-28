@@ -12,6 +12,7 @@ import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.extensions.ExtensionRegistry
 import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpProgressParser
 import dev.velo.downloader.service.DownloadForegroundService
 import dev.velo.downloader.service.ScheduledDownloadWorker
 import kotlinx.coroutines.CancellationException
@@ -156,6 +157,7 @@ class DownloadEngineCoordinator(
             category = category,
             engineType = DownloadEngineType.YT_DLP,
             ytDlpFormat = "$audioOnly|$formatSelector",
+            totalBytes = 10_000L,
             segmentCount = 1,
             supportsRange = false,
             status = if (isScheduled) DownloadStatus.SCHEDULED else DownloadStatus.QUEUED,
@@ -483,6 +485,7 @@ class DownloadEngineCoordinator(
         val baseName = entity.fileName.substringBeforeLast('.')
 
         var lastProgressEmit = 0L
+        var knownParsedTotal = -1L
         val result = extensions.ytDlp.download(
             context = context,
             url = entity.url,
@@ -491,19 +494,25 @@ class DownloadEngineCoordinator(
             outputDir = tempDir,
             outputBaseName = baseName,
             processId = ytDlpProcessId(entity.id)
-        ) { progressPercent, etaSeconds, _ ->
+        ) { progressPercent, etaSeconds, line ->
             val now = System.currentTimeMillis()
             if (now - lastProgressEmit > 400L) {
                 lastProgressEmit = now
-                val syntheticTotal = 10_000L
-                val syntheticDone = ((progressPercent.coerceIn(0f, 100f) / 100f) * syntheticTotal).toLong()
+                val stats = YtDlpProgressParser.parse(progressPercent, etaSeconds, line)
+                if (stats.speedBytesPerSec > 0L) {
+                    appendSpeedSample(entity.id, stats.speedBytesPerSec.toFloat())
+                }
                 scope.launch {
+                    if (stats.totalBytes > 0L && stats.totalBytes != knownParsedTotal) {
+                        knownParsedTotal = stats.totalBytes
+                        repository.updateTotalBytes(entity.id, stats.totalBytes)
+                    }
                     repository.updateProgress(
                         id = entity.id,
                         status = DownloadStatus.DOWNLOADING,
-                        downloadedBytes = syntheticDone,
-                        speed = 0L,
-                        eta = etaSeconds
+                        downloadedBytes = stats.downloadedBytes,
+                        speed = stats.speedBytesPerSec,
+                        eta = stats.etaSeconds
                     )
                 }
             }

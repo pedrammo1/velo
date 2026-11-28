@@ -472,8 +472,13 @@ fun AddDownloadSheet(
                     .fillMaxWidth()
                     .height(54.dp)
             ) {
+                val buttonLabel = when {
+                    draft.scheduleDelayMinutes > 0 -> "Schedule Download"
+                    draft.ytDlpInfo != null || (draft.isLikelyMediaSite && isYtDlpEnabled) -> "Download Video (yt-dlp)"
+                    else -> "Start Download"
+                }
                 Text(
-                    text = if (draft.scheduleDelayMinutes > 0) "Schedule Download" else "Start Download",
+                    text = buttonLabel,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White

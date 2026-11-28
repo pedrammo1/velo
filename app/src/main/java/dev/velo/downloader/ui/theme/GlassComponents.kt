@@ -1,14 +1,22 @@
 package dev.velo.downloader.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -45,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +64,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +77,101 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.db.SegmentEntity
+
+/**
+ * Tactile iOS spring press-scale feedback for interactive glass buttons and cards.
+ */
+fun Modifier.applePressScale(
+    interactionSource: MutableInteractionSource? = null,
+    pressedScale: Float = 0.95f
+): Modifier = composed {
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "apple_press_scale"
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Subtle Apple-inspired drifting ambient aurora mesh rendered behind Liquid Glass surfaces.
+ */
+@Composable
+fun AnimatedAuroraBackground(
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalVeloPalette.current
+    val transition = rememberInfiniteTransition(label = "aurora_mesh")
+    val driftA by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aurora_drift_a"
+    )
+    val driftB by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 16000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aurora_drift_b"
+    )
+
+    val alphaBoost = if (palette.isDark) 0.20f else 0.14f
+    val orbBlue = palette.blue.copy(alpha = alphaBoost)
+    val orbAqua = palette.aqua.copy(alpha = alphaBoost * 0.85f)
+    val orbPurple = palette.purple.copy(alpha = alphaBoost * 0.78f)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+
+        val center1 = Offset(w * (0.18f + 0.24f * driftA), h * (0.14f + 0.12f * driftB))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(orbBlue, Color.Transparent),
+                center = center1,
+                radius = w * 0.65f
+            ),
+            radius = w * 0.65f,
+            center = center1
+        )
+
+        val center2 = Offset(w * (0.85f - 0.25f * driftB), h * (0.28f + 0.18f * driftA))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(orbAqua, Color.Transparent),
+                center = center2,
+                radius = w * 0.58f
+            ),
+            radius = w * 0.58f,
+            center = center2
+        )
+
+        val center3 = Offset(w * (0.45f + 0.22f * driftB), h * (0.68f - 0.16f * driftA))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(orbPurple, Color.Transparent),
+                center = center3,
+                radius = w * 0.62f
+            ),
+            radius = w * 0.62f,
+            center = center3
+        )
+    }
+}
 
 /**
  * Apple iOS 26-inspired Liquid Glass container with translucent Haze blur

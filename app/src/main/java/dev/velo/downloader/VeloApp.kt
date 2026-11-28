@@ -1,6 +1,7 @@
 package dev.velo.downloader
 
 import android.app.Application
+import dev.velo.downloader.data.db.BrowserDao
 import dev.velo.downloader.data.db.VeloDatabase
 import dev.velo.downloader.data.prefs.VeloPreferences
 import dev.velo.downloader.data.repo.DownloadRepository
@@ -19,6 +20,8 @@ class VeloApp : Application() {
         private set
     lateinit var coordinator: DownloadEngineCoordinator
         private set
+    lateinit var browserDao: BrowserDao
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +36,7 @@ class VeloApp : Application() {
 
         val db = VeloDatabase.getInstance(this)
         val prefs = VeloPreferences(this)
+        browserDao = db.browserDao()
         repository = DownloadRepository(db.downloadDao(), prefs)
         extensions = ExtensionRegistry(this, repository, okHttpClient)
         coordinator = DownloadEngineCoordinator(this, repository, extensions, okHttpClient)

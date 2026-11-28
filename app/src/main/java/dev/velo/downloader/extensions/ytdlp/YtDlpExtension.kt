@@ -1,6 +1,7 @@
 package dev.velo.downloader.extensions.ytdlp
 
 import android.content.Context
+import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -92,16 +93,18 @@ class YtDlpExtension {
         )
     }
 
-    suspend fun ensureInitialized(context: Context): Result<String?> = withContext(Dispatchers.IO) {
+    suspend fun ensureInitialized(context: Context): Result<String> = withContext(Dispatchers.IO) {
         initMutex.withLock {
             runCatching {
+                val appCtx = context.applicationContext
                 if (!initialized) {
-                    val appCtx = context.applicationContext
                     YoutubeDL.getInstance().init(appCtx)
                     FFmpeg.getInstance().init(appCtx)
                     initialized = true
                 }
-                YoutubeDL.getInstance().version(context.applicationContext)
+                YoutubeDL.getInstance().version(appCtx)?.takeIf { it.isNotBlank() } ?: "Bundled"
+            }.onFailure { err ->
+                Log.e("VeloYtDlp", "Failed to initialize yt-dlp / FFmpeg", err)
             }
         }
     }
@@ -174,6 +177,7 @@ class YtDlpExtension {
             request.addOption("-o", template)
             request.addOption("--no-mtime")
             request.addOption("--no-playlist")
+            request.addOption("--newline")
             if (audioOnly) {
                 request.addOption("-x")
                 request.addOption("--audio-format", "mp3")

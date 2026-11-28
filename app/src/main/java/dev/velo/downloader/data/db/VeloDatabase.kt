@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 class VeloConverters {
     @TypeConverter
@@ -31,17 +33,53 @@ class VeloConverters {
 }
 
 @Database(
-    entities = [DownloadEntity::class, SegmentEntity::class, ExtensionEntity::class],
-    version = 1,
+    entities = [
+        DownloadEntity::class,
+        SegmentEntity::class,
+        ExtensionEntity::class,
+        BookmarkEntity::class,
+        HistoryEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(VeloConverters::class)
 abstract class VeloDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
+    abstract fun browserDao(): BrowserDao
 
     companion object {
         @Volatile
         private var instance: VeloDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bookmarks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `colorHex` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_bookmarks_url` ON `bookmarks` (`url`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `browser_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `visitedAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): VeloDatabase {
             return instance ?: synchronized(this) {
@@ -49,7 +87,10 @@ abstract class VeloDatabase : RoomDatabase() {
                     context.applicationContext,
                     VeloDatabase::class.java,
                     "velo.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

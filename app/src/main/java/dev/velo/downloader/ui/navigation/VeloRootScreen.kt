@@ -1,5 +1,12 @@
 package dev.velo.downloader.ui.navigation
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,8 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.chrisbanes.haze.rememberHazeState
@@ -82,34 +93,24 @@ fun VeloRootScreen(
         )
     }
 
+    val isBrowserActive = selectedRoute == VeloRoutes.BROWSER
+    val browserAlpha by animateFloatAsState(
+        targetValue = if (isBrowserActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "browser_layer_alpha"
+    )
+
     CompositionLocalProvider(LocalRootHazeState provides hazeState) {
         Box(modifier = Modifier.fillMaxSize()) {
-            when (selectedRoute) {
-                VeloRoutes.DOWNLOADS -> DownloadsScreen(
-                    uiState = downloadsState,
-                    hazeState = hazeState,
-                    onSelectTab = downloadsViewModel::selectTab,
-                    onSelectCategory = downloadsViewModel::selectCategory,
-                    onPause = downloadsViewModel::pause,
-                    onResume = downloadsViewModel::resume,
-                    onPauseAll = downloadsViewModel::pauseAll,
-                    onResumeAll = downloadsViewModel::resumeAll,
-                    onDelete = downloadsViewModel::delete,
-                    onRefreshLink = downloadsViewModel::refreshLink,
-                    onOpenClipboardUrl = { url ->
-                        downloadsViewModel.prepareNewDraft(url = url)
-                        showAddSheet = true
-                    },
-                    onDismissClipboard = downloadsViewModel::dismissClipboardBanner,
-                    onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
-                    onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
-                    onOpenQuickAdd = {
-                        downloadsViewModel.prepareNewDraft()
-                        showAddSheet = true
-                    }
-                )
-
-                VeloRoutes.BROWSER -> BrowserScreen(
+            // Kept-alive Browser layer so open tabs & WebViews preserve state across tab switches
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(if (isBrowserActive) 1f else 0f)
+                    .graphicsLayer { alpha = browserAlpha }
+            ) {
+                BrowserScreen(
+                    isActive = isBrowserActive,
                     uiState = browserState,
                     viewModel = browserViewModel,
                     hazeState = hazeState,
@@ -124,43 +125,97 @@ fun VeloRootScreen(
                         showAddSheet = true
                     }
                 )
-
-                VeloRoutes.EXTENSIONS -> ExtensionsScreen(
-                    extensions = extensionsState,
-                    hazeState = hazeState,
-                    onToggle = extensionsViewModel::toggle,
-                    onChannelChange = extensionsViewModel::setChannel,
-                    onAutoUpdateChange = extensionsViewModel::setAutoUpdate,
-                    onUpdateNow = extensionsViewModel::updateNow
-                )
-
-                VeloRoutes.SETTINGS -> SettingsScreen(
-                    settings = settingsState,
-                    hazeState = hazeState,
-                    onThemeModeChange = settingsViewModel::setThemeMode,
-                    onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
-                    onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
-                    onWifiOnlyChange = settingsViewModel::setWifiOnly,
-                    onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
-                    onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
-                    onAutoCategorizeChange = settingsViewModel::setAutoCategorize
-                )
             }
 
-            FloatingGlassTabBar(
-                tabs = tabs,
-                selectedRoute = selectedRoute,
-                onSelectTab = { selectedRoute = it },
-                onAddClick = {
-                    downloadsViewModel.prepareNewDraft()
-                    showAddSheet = true
-                },
-                hazeState = hazeState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 10.dp)
-            )
+            if (!isBrowserActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2f)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                ) {
+                    AnimatedContent(
+                        targetState = selectedRoute,
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200)))
+                                .togetherWith(fadeOut(tween(140)))
+                        },
+                        label = "root_tab_transition"
+                    ) { route ->
+                        when (route) {
+                            VeloRoutes.DOWNLOADS -> DownloadsScreen(
+                                uiState = downloadsState,
+                                hazeState = hazeState,
+                                onSelectTab = downloadsViewModel::selectTab,
+                                onSelectCategory = downloadsViewModel::selectCategory,
+                                onPause = downloadsViewModel::pause,
+                                onResume = downloadsViewModel::resume,
+                                onPauseAll = downloadsViewModel::pauseAll,
+                                onResumeAll = downloadsViewModel::resumeAll,
+                                onDelete = downloadsViewModel::delete,
+                                onRefreshLink = downloadsViewModel::refreshLink,
+                                onOpenClipboardUrl = { url ->
+                                    downloadsViewModel.prepareNewDraft(url = url)
+                                    showAddSheet = true
+                                },
+                                onDismissClipboard = downloadsViewModel::dismissClipboardBanner,
+                                onOpenFile = { item -> downloadsViewModel.openCompletedFile(context, item) },
+                                onShareFile = { item -> downloadsViewModel.shareCompletedFile(context, item) },
+                                onOpenQuickAdd = {
+                                    downloadsViewModel.prepareNewDraft()
+                                    showAddSheet = true
+                                }
+                            )
+
+                            VeloRoutes.EXTENSIONS -> ExtensionsScreen(
+                                extensions = extensionsState,
+                                hazeState = hazeState,
+                                onToggle = extensionsViewModel::toggle,
+                                onChannelChange = extensionsViewModel::setChannel,
+                                onAutoUpdateChange = extensionsViewModel::setAutoUpdate,
+                                onUpdateNow = extensionsViewModel::updateNow
+                            )
+
+                            VeloRoutes.SETTINGS -> SettingsScreen(
+                                settings = settingsState,
+                                hazeState = hazeState,
+                                onThemeModeChange = settingsViewModel::setThemeMode,
+                                onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
+                                onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
+                                onWifiOnlyChange = settingsViewModel::setWifiOnly,
+                                onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
+                                onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
+                                onAutoCategorizeChange = settingsViewModel::setAutoCategorize
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!(isBrowserActive && browserState.isTabGridOpen)) {
+                FloatingGlassTabBar(
+                    tabs = tabs,
+                    selectedRoute = selectedRoute,
+                    onSelectTab = { selectedRoute = it },
+                    onAddClick = {
+                        downloadsViewModel.prepareNewDraft()
+                        showAddSheet = true
+                    },
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(5f)
+                        .navigationBarsPadding()
+                        .padding(bottom = 10.dp)
+                )
+            }
         }
 
         if (showAddSheet) {

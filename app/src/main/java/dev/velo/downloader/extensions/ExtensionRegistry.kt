@@ -114,13 +114,17 @@ class ExtensionRegistry(
                 repository.upsertExtension(
                     current.copy(
                         enabled = true,
-                        installedVersion = version ?: current.installedVersion
+                        installedVersion = version
                     )
                 )
-                setBusy(id, false, "Ready (${version ?: "bundled"})")
+                setBusy(id, false, "Ready ($version)")
             }.onFailure { err ->
+                val detail = listOfNotNull(err.message, err.cause?.message)
+                    .distinct()
+                    .joinToString(" — ")
+                    .ifBlank { err::class.java.simpleName }
                 repository.upsertExtension(current.copy(enabled = false))
-                setBusy(id, false, "Init failed: ${err.message ?: "Unknown error"}")
+                setBusy(id, false, "Init failed: $detail")
             }
         } else {
             repository.upsertExtension(current.copy(enabled = enabled))

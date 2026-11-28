@@ -80,6 +80,8 @@ class DownloadRepository(
 
     suspend fun updateStatus(id: Long, status: DownloadStatus) = dao.updateStatus(id, status)
 
+    suspend fun updateTotalBytes(id: Long, totalBytes: Long) = dao.updateTotalBytes(id, totalBytes)
+
     suspend fun deleteDownload(id: Long) = dao.deleteDownload(id)
 
     suspend fun getSegments(downloadId: Long): List<SegmentEntity> = dao.getSegments(downloadId)

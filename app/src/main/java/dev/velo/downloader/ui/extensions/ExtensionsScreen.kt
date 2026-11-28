@@ -1,5 +1,8 @@
 package dev.velo.downloader.ui.extensions
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -125,6 +128,12 @@ private fun ExtensionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
             .clip(RoundedCornerShape(24.dp))
             .background(palette.card)
             .border(0.6.dp, palette.divider, RoundedCornerShape(24.dp))
@@ -206,10 +215,11 @@ private fun ExtensionCard(
         )
 
         state.statusMessage?.let { msg ->
+            val isError = msg.contains("failed", ignoreCase = true)
             Text(
                 text = msg,
                 style = MaterialTheme.typography.labelMedium,
-                color = accentColor,
+                color = if (isError) palette.red else accentColor,
                 fontWeight = FontWeight.Medium
             )
         }

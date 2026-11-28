@@ -292,6 +292,17 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     thumbnailUrl = ytInfo.thumbnailUrl,
                     scheduledAtMillis = scheduledAt
                 )
+            } else if (draft.isLikelyMediaSite && extensions.isEnabled(ExtensionIds.YT_DLP)) {
+                val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
+                coordinator.enqueueYtDlpDownload(
+                    url = cleanUrl,
+                    title = draft.customFileName.ifBlank { "Velo Media" },
+                    formatSelector = defaultPreset.formatSelector,
+                    audioOnly = defaultPreset.audioOnly,
+                    extHint = defaultPreset.extHint,
+                    thumbnailUrl = null,
+                    scheduledAtMillis = scheduledAt
+                )
             } else {
                 coordinator.enqueueDirectDownload(
                     url = cleanUrl,
