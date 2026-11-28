@@ -95,6 +95,7 @@ fun VeloRootScreen(
     val extensionsState by extensionsViewModel.extensionsState.collectAsStateWithLifecycle()
     val enabledAdBlockLists by extensionsViewModel.enabledAdBlockLists.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.settings.collectAsStateWithLifecycle()
+    val updateState by settingsViewModel.updateState.collectAsStateWithLifecycle()
 
     LaunchedEffect(sharedIncomingUrl) {
         if (!sharedIncomingUrl.isNullOrBlank()) {
@@ -168,7 +169,7 @@ fun VeloRootScreen(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 4,
-            userScrollEnabled = !(isBrowserActive && isBrowserImmersive),
+            userScrollEnabled = !isBrowserActive,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -240,6 +241,7 @@ fun VeloRootScreen(
 
                 VeloTab.SETTINGS -> SettingsScreen(
                     settings = settingsState,
+                    updateState = updateState,
                     onThemeModeChange = settingsViewModel::setThemeMode,
                     onDynamicColorChange = settingsViewModel::setDynamicColor,
                     onAmoledBlackChange = settingsViewModel::setAmoledBlack,
@@ -247,6 +249,7 @@ fun VeloRootScreen(
                     onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
                     onWifiOnlyChange = settingsViewModel::setWifiOnly,
                     onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
+                    onResetDownloadEngine = settingsViewModel::resetDownloadEngineDefaults,
                     onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
                     onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
                     onCustomFolderChange = settingsViewModel::setCustomDownloadFolder,
@@ -254,7 +257,9 @@ fun VeloRootScreen(
                     onPreferSdCardChange = settingsViewModel::setPreferSdCard,
                     onSearchEngineChange = settingsViewModel::setSearchEngine,
                     onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
-                    onProxyConfigChange = settingsViewModel::setProxyConfig
+                    onProxyConfigChange = settingsViewModel::setProxyConfig,
+                    onCheckForUpdates = { settingsViewModel.checkAndInstallUpdate(context) },
+                    onInstallDownloadedUpdate = { settingsViewModel.triggerPendingInstall(context) }
                 )
             }
         }

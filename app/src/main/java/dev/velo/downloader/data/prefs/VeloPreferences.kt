@@ -174,6 +174,15 @@ class VeloPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.SPEED_LIMIT_KBPS] = kbps.coerceAtLeast(0) }
     }
 
+    suspend fun resetDownloadEngineDefaults() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_SEGMENTS] = 8
+            prefs[Keys.MAX_CONCURRENT] = 3
+            prefs[Keys.WIFI_ONLY] = false
+            prefs[Keys.SPEED_LIMIT_KBPS] = 0
+        }
+    }
+
     suspend fun setClipboardMonitorEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CLIPBOARD_MONITOR] = enabled }
     }

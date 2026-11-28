@@ -116,6 +116,7 @@ class DownloadRepository(
     suspend fun setMaxConcurrentDownloads(count: Int) = preferences.setMaxConcurrentDownloads(count)
     suspend fun setWifiOnly(enabled: Boolean) = preferences.setWifiOnly(enabled)
     suspend fun setSpeedLimitKbps(kbps: Int) = preferences.setSpeedLimitKbps(kbps)
+    suspend fun resetDownloadEngineDefaults() = preferences.resetDownloadEngineDefaults()
     suspend fun setClipboardMonitorEnabled(enabled: Boolean) =
         preferences.setClipboardMonitorEnabled(enabled)
     suspend fun setAutoCategorize(enabled: Boolean) = preferences.setAutoCategorize(enabled)

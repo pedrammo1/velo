@@ -11,10 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -35,12 +39,16 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -79,6 +87,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: VeloSettings,
+    updateState: AppUpdateUiState,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onAmoledBlackChange: (Boolean) -> Unit,
@@ -86,6 +95,7 @@ fun SettingsScreen(
     onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Int) -> Unit,
+    onResetDownloadEngine: () -> Unit,
     onClipboardMonitorChange: (Boolean) -> Unit,
     onAutoCategorizeChange: (Boolean) -> Unit,
     onCustomFolderChange: (String?, String?) -> Unit,
@@ -93,7 +103,9 @@ fun SettingsScreen(
     onPreferSdCardChange: (Boolean) -> Unit,
     onSearchEngineChange: (SearchEngine) -> Unit,
     onBrowserForceDarkChange: (Boolean) -> Unit,
-    onProxyConfigChange: (Boolean, ProxyType, String, Int) -> Unit
+    onProxyConfigChange: (Boolean, ProxyType, String, Int) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onInstallDownloadedUpdate: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -312,6 +324,20 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    M3SettingsDivider()
+
+                    M3SettingsItem(
+                        icon = Icons.Rounded.RestartAlt,
+                        title = "Reset to Defaults",
+                        subtitle = "8 threads • 3 simultaneous • Wi-Fi Off • Unlimited",
+                        iconContainerColor = cs.errorContainer,
+                        iconTint = cs.onErrorContainer,
+                        onClick = onResetDownloadEngine,
+                        trailing = {
+                            Text("Reset", color = cs.error, fontWeight = FontWeight.SemiBold)
+                        }
+                    )
                 }
             }
 
@@ -570,9 +596,80 @@ fun SettingsScreen(
                 }
             }
 
-            // About
+            // About & App Updater
             item {
                 M3SettingsCard(title = "About Velo") {
+                    val updateSubtitle = when (updateState) {
+                        AppUpdateUiState.Idle -> "Installed v${BuildConfig.VERSION_NAME} • Check GitHub releases"
+                        AppUpdateUiState.Checking -> "Checking GitHub releases..."
+                        is AppUpdateUiState.UpToDate -> "You're on the latest version (v${updateState.currentVersion})"
+                        is AppUpdateUiState.Downloading -> {
+                            val progressPart = if (updateState.totalBytes > 0L) {
+                                val pct = ((updateState.downloadedBytes * 100L) / updateState.totalBytes).toInt().coerceIn(0, 100)
+                                "$pct% • ${Formatters.formatBytes(updateState.downloadedBytes)} / ${Formatters.formatBytes(updateState.totalBytes)}"
+                            } else {
+                                Formatters.formatBytes(updateState.downloadedBytes)
+                            }
+                            "Downloading ${updateState.versionTag} • $progressPart"
+                        }
+                        is AppUpdateUiState.ReadyToInstall -> "${updateState.versionTag} downloaded and ready to install"
+                        is AppUpdateUiState.Error -> updateState.message
+                    }
+
+                    M3SettingsItem(
+                        icon = Icons.Rounded.SystemUpdate,
+                        title = "App Updates",
+                        subtitle = updateSubtitle,
+                        iconContainerColor = cs.primaryContainer,
+                        iconTint = cs.onPrimaryContainer,
+                        trailing = {
+                            when (updateState) {
+                                AppUpdateUiState.Checking -> {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                }
+                                is AppUpdateUiState.Downloading -> {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                }
+                                is AppUpdateUiState.ReadyToInstall -> {
+                                    Button(onClick = onInstallDownloadedUpdate) {
+                                        Icon(Icons.Rounded.InstallMobile, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Install")
+                                    }
+                                }
+                                else -> {
+                                    FilledTonalButton(onClick = onCheckForUpdates) {
+                                        Text("Check")
+                                    }
+                                }
+                            }
+                        }
+                    )
+
+                    if (updateState is AppUpdateUiState.Downloading) {
+                        val fraction = if (updateState.totalBytes > 0L) {
+                            (updateState.downloadedBytes.toFloat() / updateState.totalBytes.toFloat()).coerceIn(0.02f, 1f)
+                        } else {
+                            null
+                        }
+                        if (fraction != null) {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                            )
+                        }
+                    }
+
+                    M3SettingsDivider()
+
                     M3SettingsItem(
                         icon = Icons.Rounded.Info,
                         title = "Velo Download Manager",

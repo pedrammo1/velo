@@ -1,0 +1,221 @@
+package dev.velo.downloader.engine
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+data class ReleaseAssetInfo(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long
+)
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val releaseNotes: String,
+    val apkAsset: ReleaseAssetInfo
+)
+
+object AppUpdateManager {
+    private const val LATEST_RELEASE_API = "https://api.github.com/repos/pedrammo1/velo/releases/latest"
+
+    fun parseVersionNumbers(version: String): List<Int> {
+        val cleaned = version.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore('-')
+            .substringBefore('+')
+        return cleaned.split('.').mapNotNull { it.toIntOrNull() }
+    }
+
+    fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
+        val remote = parseVersionNumbers(remoteVersion)
+        val current = parseVersionNumbers(currentVersion)
+        if (remote.isEmpty() || current.isEmpty()) return false
+        val maxLen = maxOf(remote.size, current.size)
+        for (i in 0 until maxLen) {
+            val r = remote.getOrElse(i) { 0 }
+            val c = current.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
+    }
+
+    fun selectBestApkAsset(
+        assets: List<ReleaseAssetInfo>,
+        supportedAbis: Array<String>
+    ): ReleaseAssetInfo? {
+        val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        if (apkAssets.isEmpty()) return null
+
+        for (abi in supportedAbis) {
+            val match = apkAssets.firstOrNull {
+                it.name.contains(abi, ignoreCase = true)
+            }
+            if (match != null) return match
+        }
+
+        return apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+            ?: apkAssets.first()
+    }
+
+    suspend fun fetchLatestRelease(
+        client: OkHttpClient,
+        supportedAbis: Array<String> = Build.SUPPORTED_ABIS
+    ): Result<AppReleaseInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(LATEST_RELEASE_API)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Velo-Android-Updater")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) {
+                    throw IllegalStateException("GitHub API returned HTTP ${res.code}")
+                }
+                val raw = res.body?.string().orEmpty()
+                val json = JSONObject(raw)
+                val tag = json.optString("tag_name").trim()
+                if (tag.isEmpty()) throw IllegalStateException("Release tag missing")
+                val body = json.optString("body").trim()
+                val assetsArray = json.optJSONArray("assets")
+                val assets = mutableListOf<ReleaseAssetInfo>()
+                if (assetsArray != null) {
+                    for (i in 0 until assetsArray.length()) {
+                        val item = assetsArray.optJSONObject(i) ?: continue
+                        val name = item.optString("name")
+                        val url = item.optString("browser_download_url")
+                        val size = item.optLong("size", -1L)
+                        if (name.isNotBlank() && url.isNotBlank()) {
+                            assets.add(ReleaseAssetInfo(name, url, size))
+                        }
+                    }
+                }
+                val bestApk = selectBestApkAsset(assets, supportedAbis)
+                    ?: throw IllegalStateException("No compatible APK asset found in release $tag")
+
+                AppReleaseInfo(
+                    tagName = tag,
+                    versionName = tag.removePrefix("v").removePrefix("V"),
+                    releaseNotes = body,
+                    apkAsset = bestApk
+                )
+            }
+        }
+    }
+
+    suspend fun downloadUpdateApk(
+        context: Context,
+        client: OkHttpClient,
+        release: AppReleaseInfo,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            updatesDir.listFiles()?.forEach { old ->
+                if (old.isFile && old.name != release.apkAsset.name) old.delete()
+            }
+
+            val destFile = File(updatesDir, FileCategoryResolver.sanitizeFileName(release.apkAsset.name))
+            val tempFile = File(updatesDir, "${destFile.name}.tmp")
+
+            val request = Request.Builder()
+                .url(release.apkAsset.downloadUrl)
+                .header("User-Agent", "Velo-Android-Updater")
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) {
+                    throw IllegalStateException("Download failed (HTTP ${res.code})")
+                }
+                val body = res.body ?: throw IllegalStateException("Empty update response")
+                val total = body.contentLength().takeIf { it > 0L } ?: release.apkAsset.sizeBytes
+                var downloaded = 0L
+                var lastEmit = 0L
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
+                                lastEmit = now
+                                onProgress(downloaded, total)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
+            destFile
+        }
+    }
+
+    fun installApk(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists()) {
+            Toast.makeText(context, "Update file not found", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            Toast.makeText(
+                context,
+                "Allow Velo to install updates, then tap Install Update",
+                Toast.LENGTH_LONG
+            ).show()
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(permIntent) }
+            return false
+        }
+
+        val authority = "${context.packageName}.fileprovider"
+        val apkUri = runCatching {
+            FileProvider.getUriForFile(context, authority, apkFile)
+        }.getOrNull() ?: return false
+
+        val mime = "application/vnd.android.package-archive"
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, mime)
+            clipData = ClipData.newRawUri(apkFile.name, apkUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(installIntent)
+            true
+        }.getOrDefault(false)
+    }
+}
