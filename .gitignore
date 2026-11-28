@@ -1,0 +1,25 @@
+# Gradle & Android
+*.apk
+*.aab
+*.ap_
+*.dex
+.gradle/
+build/
+*/build/
+captures/
+local.properties
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+
+# Signing & Secrets (NEVER commit)
+*.p12
+*.jks
+*.keystore
+keystore.properties
+google-services.json

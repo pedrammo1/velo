@@ -1,0 +1,75 @@
+name: Build & Release Velo APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Decode Release Keystore
+        if: ${{ secrets.VELO_KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.VELO_KEYSTORE_BASE64 }}" | base64 --decode > "${{ runner.temp }}/velo-release.p12"
+
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Build Signed Release APKs
+        env:
+          VELO_KEYSTORE_PATH: ${{ runner.temp }}/velo-release.p12
+          VELO_KEYSTORE_PASSWORD: ${{ secrets.VELO_KEYSTORE_PASSWORD }}
+          VELO_KEY_ALIAS: ${{ secrets.VELO_KEY_ALIAS }}
+          VELO_KEY_PASSWORD: ${{ secrets.VELO_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Prepare Release APKs
+        run: |
+          mkdir -p release-apks
+          VERSION_TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          if [[ "$VERSION_TAG" == "main" ]]; then VERSION_TAG="v1.0.0"; fi
+          for f in app/build/outputs/apk/release/*.apk; do
+            base=$(basename "$f")
+            case "$base" in
+              *arm64-v8a*) cp "$f" "release-apks/Velo-${VERSION_TAG}-arm64-v8a-release.apk" ;;
+              *armeabi-v7a*) cp "$f" "release-apks/Velo-${VERSION_TAG}-armeabi-v7a-release.apk" ;;
+              *universal*) cp "$f" "release-apks/Velo-${VERSION_TAG}-universal-release.apk" ;;
+              *) cp "$f" "release-apks/Velo-${VERSION_TAG}-${base}" ;;
+            esac
+          done
+          ls -lh release-apks/
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velo-release-apks
+          path: release-apks/*.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apks/*.apk
+          generate_release_notes: true

@@ -1,0 +1,51 @@
+package dev.velo.downloader.ui.common
+
+import java.util.Locale
+
+object Formatters {
+    private val URL_REGEX = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
+
+    fun extractFirstHttpUrl(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        return URL_REGEX.find(text)?.value?.trimEnd('.', ',', ';', ')', ']')
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 0L) return "Unknown"
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(Locale.US, "%.2f GB", gb)
+    }
+
+    fun formatSpeed(bytesPerSec: Long): String {
+        if (bytesPerSec <= 0L) return "0 KB/s"
+        return "${formatBytes(bytesPerSec)}/s"
+    }
+
+    fun formatEta(seconds: Long): String {
+        if (seconds < 0L) return "--"
+        if (seconds < 60L) return "${seconds}s"
+        val mins = seconds / 60L
+        val remSec = seconds % 60L
+        if (mins < 60L) return "${mins}m ${remSec}s"
+        val hours = mins / 60L
+        val remMin = mins % 60L
+        return "${hours}h ${remMin}m"
+    }
+
+    fun formatDuration(seconds: Long): String {
+        if (seconds <= 0L) return ""
+        val h = seconds / 3600L
+        val m = (seconds % 3600L) / 60L
+        val s = seconds % 60L
+        return if (h > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%d:%02d", m, s)
+        }
+    }
+}

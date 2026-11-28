@@ -1,0 +1,346 @@
+package dev.velo.downloader.ui.downloads
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.velo.downloader.VeloApp
+import dev.velo.downloader.data.db.DownloadStatus
+import dev.velo.downloader.data.db.DownloadWithSegments
+import dev.velo.downloader.data.db.FileCategory
+import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.engine.ProbeResult
+import dev.velo.downloader.extensions.ExtensionIds
+import dev.velo.downloader.extensions.ytdlp.ExtractedMediaInfo
+import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpFormatPreset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class DownloadTabFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    DONE("Done"),
+    QUEUED("Queued")
+}
+
+data class AddSheetDraft(
+    val url: String = "",
+    val customFileName: String = "",
+    val segmentCount: Int = 8,
+    val referer: String = "",
+    val userAgent: String = "",
+    val cookie: String = "",
+    val scheduleDelayMinutes: Int = 0,
+    val isProbing: Boolean = false,
+    val probeResult: ProbeResult? = null,
+    val probeError: String? = null,
+    val isLikelyMediaSite: Boolean = false,
+    val isExtractingYtDlp: Boolean = false,
+    val ytDlpInfo: ExtractedMediaInfo? = null,
+    val selectedPreset: YtDlpFormatPreset? = null,
+    val ytDlpError: String? = null
+)
+
+data class DownloadsUiState(
+    val items: List<DownloadWithSegments> = emptyList(),
+    val speedHistory: Map<Long, List<Float>> = emptyMap(),
+    val selectedTab: DownloadTabFilter = DownloadTabFilter.ALL,
+    val selectedCategory: FileCategory? = null,
+    val totalActiveSpeed: Long = 0L,
+    val activeCount: Int = 0,
+    val clipboardUrl: String? = null,
+    val isYtDlpEnabled: Boolean = false,
+    val settings: VeloSettings = VeloSettings()
+)
+
+class DownloadsViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as VeloApp
+    private val repo = app.repository
+    private val coordinator = app.coordinator
+    private val extensions = app.extensions
+
+    private val selectedTab = MutableStateFlow(DownloadTabFilter.ALL)
+    private val selectedCategory = MutableStateFlow<FileCategory?>(null)
+    private val clipboardUrl = MutableStateFlow<String?>(null)
+    private val dismissedClipboardUrls = mutableSetOf<String>()
+
+    private val _addDraft = MutableStateFlow(AddSheetDraft())
+    val addDraft: StateFlow<AddSheetDraft> = _addDraft.asStateFlow()
+
+    val uiState: StateFlow<DownloadsUiState> = combine(
+        combine(
+            repo.downloadsFlow,
+            coordinator.speedHistory,
+            selectedTab,
+            selectedCategory
+        ) { allDownloads, speeds, tab, cat ->
+            Quad(allDownloads, speeds, tab, cat)
+        },
+        combine(
+            clipboardUrl,
+            extensions.extensionsFlow,
+            repo.settingsFlow
+        ) { clip, extStates, settings ->
+            Triple(clip, extStates, settings)
+        }
+    ) { left, right ->
+        val (allDownloads, speeds, tab, cat) = left
+        val (clip, extStates, settings) = right
+
+        val ytDlpEnabled = extStates.firstOrNull { it.descriptor.id == ExtensionIds.YT_DLP }
+            ?.entity?.enabled ?: false
+
+        val filtered = allDownloads.filter { item ->
+            val dl = item.download
+            val tabMatch = when (tab) {
+                DownloadTabFilter.ALL -> true
+                DownloadTabFilter.ACTIVE -> dl.isActive || dl.status == DownloadStatus.PAUSED
+                DownloadTabFilter.DONE -> dl.status == DownloadStatus.COMPLETED
+                DownloadTabFilter.QUEUED -> dl.status == DownloadStatus.QUEUED ||
+                    dl.status == DownloadStatus.SCHEDULED ||
+                    dl.status == DownloadStatus.FAILED
+            }
+            val catMatch = cat == null || dl.category == cat
+            tabMatch && catMatch
+        }
+
+        val activeList = allDownloads.map { it.download }.filter { it.isActive }
+        DownloadsUiState(
+            items = filtered,
+            speedHistory = speeds,
+            selectedTab = tab,
+            selectedCategory = cat,
+            totalActiveSpeed = activeList.sumOf { it.speedBytesPerSec },
+            activeCount = activeList.size,
+            clipboardUrl = if (settings.clipboardMonitorEnabled) clip else null,
+            isYtDlpEnabled = ytDlpEnabled,
+            settings = settings
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = DownloadsUiState()
+    )
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    fun selectTab(tab: DownloadTabFilter) {
+        selectedTab.value = tab
+    }
+
+    fun selectCategory(category: FileCategory?) {
+        selectedCategory.value = if (selectedCategory.value == category) null else category
+    }
+
+    fun onClipboardUrlDetected(url: String) {
+        if (url !in dismissedClipboardUrls) {
+            clipboardUrl.value = url
+        }
+    }
+
+    fun dismissClipboardBanner() {
+        clipboardUrl.value?.let { dismissedClipboardUrls.add(it) }
+        clipboardUrl.value = null
+    }
+
+    fun prepareNewDraft(
+        url: String = "",
+        fileName: String = "",
+        referer: String = "",
+        userAgent: String = "",
+        cookie: String = ""
+    ) {
+        val trimmed = url.trim()
+        _addDraft.value = AddSheetDraft(
+            url = trimmed,
+            customFileName = fileName,
+            segmentCount = uiState.value.settings.defaultSegmentCount,
+            referer = referer,
+            userAgent = userAgent,
+            cookie = cookie,
+            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed)
+        )
+        if (trimmed.startsWith("http", ignoreCase = true) && !YtDlpExtension.isLikelyMediaSiteUrl(trimmed)) {
+            probeDraftUrl()
+        }
+    }
+
+    fun updateDraftUrl(url: String) {
+        val trimmed = url.trim()
+        _addDraft.value = _addDraft.value.copy(
+            url = url,
+            probeResult = null,
+            probeError = null,
+            ytDlpInfo = null,
+            selectedPreset = null,
+            ytDlpError = null,
+            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed)
+        )
+    }
+
+    fun updateDraftFileName(name: String) {
+        _addDraft.value = _addDraft.value.copy(customFileName = name)
+    }
+
+    fun updateDraftSegments(count: Int) {
+        _addDraft.value = _addDraft.value.copy(segmentCount = count.coerceIn(1, 16))
+    }
+
+    fun updateDraftHeaders(referer: String, userAgent: String, cookie: String) {
+        _addDraft.value = _addDraft.value.copy(
+            referer = referer,
+            userAgent = userAgent,
+            cookie = cookie
+        )
+    }
+
+    fun updateDraftScheduleDelay(minutes: Int) {
+        _addDraft.value = _addDraft.value.copy(scheduleDelayMinutes = minutes)
+    }
+
+    fun selectYtDlpPreset(preset: YtDlpFormatPreset) {
+        _addDraft.value = _addDraft.value.copy(selectedPreset = preset)
+    }
+
+    fun probeDraftUrl() {
+        val draft = _addDraft.value
+        val cleanUrl = draft.url.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            _addDraft.value = draft.copy(probeError = "Enter a valid http:// or https:// URL")
+            return
+        }
+        viewModelScope.launch {
+            _addDraft.value = _addDraft.value.copy(isProbing = true, probeError = null)
+            coordinator.probeUrl(
+                url = cleanUrl,
+                referer = draft.referer.ifBlank { null },
+                userAgent = draft.userAgent.ifBlank { null },
+                cookie = draft.cookie.ifBlank { null }
+            ).onSuccess { result ->
+                _addDraft.value = _addDraft.value.copy(
+                    isProbing = false,
+                    probeResult = result,
+                    customFileName = _addDraft.value.customFileName.ifBlank { result.fileName }
+                )
+            }.onFailure { err ->
+                _addDraft.value = _addDraft.value.copy(
+                    isProbing = false,
+                    probeError = err.message ?: "Could not inspect link"
+                )
+            }
+        }
+    }
+
+    fun enableAndFetchYtDlp() {
+        val cleanUrl = _addDraft.value.url.trim()
+        if (!cleanUrl.startsWith("http")) return
+        viewModelScope.launch {
+            _addDraft.value = _addDraft.value.copy(
+                isExtractingYtDlp = true,
+                ytDlpError = null
+            )
+            if (!extensions.isEnabled(ExtensionIds.YT_DLP)) {
+                extensions.toggleExtension(ExtensionIds.YT_DLP, true)
+            }
+            extensions.ytDlp.extractMediaInfo(app, cleanUrl)
+                .onSuccess { info ->
+                    _addDraft.value = _addDraft.value.copy(
+                        isExtractingYtDlp = false,
+                        ytDlpInfo = info,
+                        selectedPreset = info.presets.firstOrNull(),
+                        customFileName = info.title
+                    )
+                }
+                .onFailure { err ->
+                    _addDraft.value = _addDraft.value.copy(
+                        isExtractingYtDlp = false,
+                        ytDlpError = err.message ?: "Failed to extract video info"
+                    )
+                }
+        }
+    }
+
+    fun submitDraft(onDone: () -> Unit) {
+        val draft = _addDraft.value
+        val cleanUrl = draft.url.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return
+
+        val scheduledAt = if (draft.scheduleDelayMinutes > 0) {
+            System.currentTimeMillis() + draft.scheduleDelayMinutes * 60_000L
+        } else {
+            null
+        }
+
+        viewModelScope.launch {
+            val ytInfo = draft.ytDlpInfo
+            val preset = draft.selectedPreset
+            if (ytInfo != null && preset != null) {
+                coordinator.enqueueYtDlpDownload(
+                    url = cleanUrl,
+                    title = draft.customFileName.ifBlank { ytInfo.title },
+                    formatSelector = preset.formatSelector,
+                    audioOnly = preset.audioOnly,
+                    extHint = preset.extHint,
+                    thumbnailUrl = ytInfo.thumbnailUrl,
+                    scheduledAtMillis = scheduledAt
+                )
+            } else {
+                coordinator.enqueueDirectDownload(
+                    url = cleanUrl,
+                    customFileName = draft.customFileName.ifBlank { draft.probeResult?.fileName },
+                    segmentCount = draft.segmentCount,
+                    referer = draft.referer,
+                    userAgent = draft.userAgent,
+                    cookie = draft.cookie,
+                    scheduledAtMillis = scheduledAt
+                )
+            }
+            dismissClipboardBanner()
+            onDone()
+        }
+    }
+
+    fun pause(id: Long) = coordinator.pause(id)
+    fun resume(id: Long) = coordinator.resume(id)
+    fun cancel(id: Long) = coordinator.cancel(id)
+    fun delete(id: Long, deleteOutputFile: Boolean) = coordinator.delete(id, deleteOutputFile)
+    fun pauseAll() = coordinator.pauseAll()
+    fun resumeAll() = coordinator.resumeAll()
+
+    fun refreshLink(id: Long, newUrl: String, referer: String? = null, cookie: String? = null) {
+        coordinator.refreshLink(id, newUrl, referer, cookie)
+    }
+
+    fun openCompletedFile(context: Context, item: DownloadWithSegments) {
+        val uriStr = item.download.outputUri ?: return
+        val uri = Uri.parse(uriStr)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, item.download.mimeType ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Open with"))
+        }
+    }
+
+    fun shareCompletedFile(context: Context, item: DownloadWithSegments) {
+        val uriStr = item.download.outputUri ?: return
+        val uri = Uri.parse(uriStr)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = item.download.mimeType ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share ${item.download.fileName}"))
+        }
+    }
+}

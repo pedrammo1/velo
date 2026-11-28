@@ -1,0 +1,50 @@
+package dev.velo.downloader.ui.settings
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.velo.downloader.VeloApp
+import dev.velo.downloader.data.prefs.ThemeMode
+import dev.velo.downloader.data.prefs.VeloSettings
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = (application as VeloApp).repository
+
+    val settings: StateFlow<VeloSettings> = repo.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = VeloSettings()
+    )
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { repo.setThemeMode(mode) }
+    }
+
+    fun setDefaultSegments(count: Int) {
+        viewModelScope.launch { repo.setDefaultSegmentCount(count) }
+    }
+
+    fun setMaxConcurrent(count: Int) {
+        viewModelScope.launch { repo.setMaxConcurrentDownloads(count) }
+    }
+
+    fun setWifiOnly(enabled: Boolean) {
+        viewModelScope.launch { repo.setWifiOnly(enabled) }
+    }
+
+    fun setSpeedLimitKbps(kbps: Int) {
+        viewModelScope.launch { repo.setSpeedLimitKbps(kbps) }
+    }
+
+    fun setClipboardMonitor(enabled: Boolean) {
+        viewModelScope.launch { repo.setClipboardMonitorEnabled(enabled) }
+    }
+
+    fun setAutoCategorize(enabled: Boolean) {
+        viewModelScope.launch { repo.setAutoCategorize(enabled) }
+    }
+}
