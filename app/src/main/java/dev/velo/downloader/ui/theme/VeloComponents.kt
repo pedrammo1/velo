@@ -49,11 +49,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.db.SegmentEntity
+import dev.velo.downloader.engine.ConnectionLaneSnapshot
+import dev.velo.downloader.engine.LaneState
+import dev.velo.downloader.ui.common.Formatters
 
 /**
  * Lightweight no-op compatibility helper (native Material 3 ripple & tonal surfaces
@@ -319,6 +323,147 @@ fun SegmentProgressStrip(
                         .clip(CircleShape)
                         .background(barColor)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun ServerLatencyBadge(
+    latencyMs: Long,
+    modifier: Modifier = Modifier
+) {
+    if (latencyMs <= 0L) return
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg, tag) = when {
+        latencyMs < 60L -> Triple(cs.secondaryContainer, cs.onSecondaryContainer, "Near")
+        latencyMs <= 150L -> Triple(cs.tertiaryContainer, cs.onTertiaryContainer, "Medium")
+        else -> Triple(cs.errorContainer, cs.onErrorContainer, "Far")
+    }
+    Surface(
+        shape = CircleShape,
+        color = bg,
+        modifier = modifier
+    ) {
+        Text(
+            text = "~${latencyMs} ms • $tag",
+            color = fg,
+            style = MaterialTheme.typography.labelSmall.merge(
+                TextStyle(fontFeatureSettings = "tnum")
+            ),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+fun ConnectionLanesPanel(
+    lanes: List<ConnectionLaneSnapshot>,
+    totalBytes: Long,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    if (lanes.isEmpty()) return
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Multi-lane File Map (MDM / Ketch unified visual range map)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(CircleShape)
+                .background(cs.surfaceContainerHighest),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            lanes.forEach { lane ->
+                val rangeLen = if (lane.endByte >= lane.startByte) {
+                    (lane.endByte - lane.startByte + 1L).coerceAtLeast(1L)
+                } else {
+                    totalBytes.coerceAtLeast(1L)
+                }
+                val frac = (lane.downloadedBytes.toFloat() / rangeLen.toFloat()).coerceIn(0.03f, 1f)
+                val barColor = when (lane.state) {
+                    LaneState.DONE -> cs.tertiary
+                    LaneState.STOLEN_TAIL -> cs.secondary
+                    LaneState.RETRYING -> cs.error
+                    else -> cs.primary
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(cs.surfaceContainerHighest)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(frac)
+                            .clip(CircleShape)
+                            .background(barColor)
+                    )
+                }
+            }
+        }
+
+        // Compact Live Lane Rows
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lanes.forEach { lane ->
+                val stateLabel = when (lane.state) {
+                    LaneState.RECEIVING -> "Receiving"
+                    LaneState.STOLEN_TAIL -> "Helping tail"
+                    LaneState.RETRYING -> "Retrying"
+                    LaneState.CONNECTING -> "Connecting"
+                    LaneState.DONE -> "Done"
+                    LaneState.IDLE -> "Idle"
+                }
+                val dotColor = when (lane.state) {
+                    LaneState.RECEIVING -> cs.primary
+                    LaneState.STOLEN_TAIL -> cs.secondary
+                    LaneState.RETRYING -> cs.error
+                    LaneState.DONE -> cs.tertiary
+                    else -> cs.onSurfaceVariant
+                }
+                val rightLabel = when {
+                    lane.state == LaneState.RECEIVING && lane.speedBytesPerSec > 0L ->
+                        "${Formatters.formatBytes(lane.downloadedBytes)} • ${Formatters.formatSpeed(lane.speedBytesPerSec)}"
+                    lane.downloadedBytes > 0L -> Formatters.formatBytes(lane.downloadedBytes)
+                    else -> stateLabel
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = "Lane ${lane.laneIndex + 1} • $stateLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = rightLabel,
+                        style = MaterialTheme.typography.labelSmall.merge(
+                            TextStyle(fontFeatureSettings = "tnum")
+                        ),
+                        color = if (lane.state == LaneState.RETRYING) cs.error else cs.onSurface,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }

@@ -15,7 +15,6 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicLongArray
 import kotlin.coroutines.coroutineContext
 
 data class ProbeResult(
@@ -24,11 +23,35 @@ data class ProbeResult(
     val mimeType: String?,
     val category: FileCategory,
     val totalBytes: Long,
-    val supportsRange: Boolean
+    val supportsRange: Boolean,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val serverLatencyMs: Long = -1L
+)
+
+enum class LaneState {
+    CONNECTING,
+    RECEIVING,
+    RETRYING,
+    STOLEN_TAIL,
+    DONE,
+    IDLE
+}
+
+data class ConnectionLaneSnapshot(
+    val laneIndex: Int,
+    val startByte: Long,
+    val endByte: Long,
+    val downloadedBytes: Long,
+    val speedBytesPerSec: Long,
+    val state: LaneState,
+    val errorHint: String? = null
 )
 
 data class SegmentSnapshot(
     val segmentIndex: Int,
+    val startByte: Long = 0L,
+    val endByte: Long = -1L,
     val downloadedBytes: Long,
     val isCompleted: Boolean
 )
@@ -38,7 +61,31 @@ data class EngineProgress(
     val totalBytes: Long,
     val speedBytesPerSec: Long,
     val etaSeconds: Long,
-    val segments: List<SegmentSnapshot>
+    val segments: List<SegmentSnapshot>,
+    val lanes: List<ConnectionLaneSnapshot> = emptyList()
+)
+
+private class MutableSegment(
+    val segmentIndex: Int,
+    val startByte: Long,
+    @Volatile var endByte: Long,
+    @Volatile var downloadedBytes: Long,
+    @Volatile var isCompleted: Boolean,
+    var assignedLane: Int = -1
+) {
+    fun remainingBytes(): Long {
+        if (isCompleted || endByte < startByte) return 0L
+        return (endByte - (startByte + downloadedBytes) + 1L).coerceAtLeast(0L)
+    }
+}
+
+private class LaneTracker(
+    val laneIndex: Int,
+    @Volatile var currentSegment: MutableSegment? = null,
+    @Volatile var state: LaneState = LaneState.IDLE,
+    @Volatile var errorHint: String? = null,
+    @Volatile var bytesInWindow: Long = 0L,
+    @Volatile var smoothedSpeed: Double = 0.0
 )
 
 class MultiSegmentDownloadEngine(
@@ -47,8 +94,9 @@ class MultiSegmentDownloadEngine(
 ) {
     companion object {
         const val MIN_SEGMENT_BYTES = 256L * 1024L
+        const val MIN_STEAL_BYTES = 512L * 1024L
         private const val BUFFER_SIZE = 32 * 1024
-        private const val MAX_RETRIES = 5
+        private const val MAX_RETRIES = 6
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     }
@@ -59,6 +107,7 @@ class MultiSegmentDownloadEngine(
         userAgent: String? = null,
         cookie: String? = null
     ): ProbeResult = withContext(Dispatchers.IO) {
+        val headStartNs = System.nanoTime()
         val headRequest = buildRequest(url, referer, userAgent, cookie)
             .head()
             .build()
@@ -68,9 +117,13 @@ class MultiSegmentDownloadEngine(
         var mimeType: String? = null
         var totalBytes = -1L
         var supportsRange = false
+        var etag: String? = null
+        var lastModified: String? = null
+        var serverLatencyMs = -1L
 
         runCatching {
             client.newCall(headRequest).execute().use { response ->
+                serverLatencyMs = ((System.nanoTime() - headStartNs) / 1_000_000L).coerceAtLeast(1L)
                 finalUrl = response.request.url.toString()
                 if (response.isSuccessful) {
                     contentDisposition = response.header("Content-Disposition")
@@ -78,24 +131,35 @@ class MultiSegmentDownloadEngine(
                     totalBytes = response.header("Content-Length")?.toLongOrNull() ?: -1L
                     supportsRange = response.header("Accept-Ranges")
                         ?.equals("bytes", ignoreCase = true) == true
+                    etag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                    lastModified = response.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }
                 }
             }
         }
 
         // Fall back to a 1-byte Range GET if HEAD failed or returned incomplete metadata
         if (totalBytes <= 0L || !supportsRange) {
+            val rangeStartNs = System.nanoTime()
             val probeRangeRequest = buildRequest(finalUrl, referer, userAgent, cookie)
                 .header("Range", "bytes=0-0")
                 .get()
                 .build()
 
             client.newCall(probeRangeRequest).execute().use { response ->
+                val rangeLatency = ((System.nanoTime() - rangeStartNs) / 1_000_000L).coerceAtLeast(1L)
+                if (serverLatencyMs <= 0L) serverLatencyMs = rangeLatency
                 finalUrl = response.request.url.toString()
                 if (contentDisposition == null) {
                     contentDisposition = response.header("Content-Disposition")
                 }
                 if (mimeType == null) {
                     mimeType = response.header("Content-Type")?.substringBefore(';')?.trim()
+                }
+                if (etag == null) {
+                    etag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                if (lastModified == null) {
+                    lastModified = response.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }
                 }
                 val contentRange = response.header("Content-Range")
                 if (response.code == 206 && contentRange != null) {
@@ -125,7 +189,10 @@ class MultiSegmentDownloadEngine(
             mimeType = mimeType,
             category = category,
             totalBytes = totalBytes,
-            supportsRange = supportsRange
+            supportsRange = supportsRange,
+            etag = etag,
+            lastModified = lastModified,
+            serverLatencyMs = serverLatencyMs
         )
     }
 
@@ -191,11 +258,69 @@ class MultiSegmentDownloadEngine(
     ) = withContext(Dispatchers.IO) {
         partFile.parentFile?.mkdirs()
 
-        val progressArray = AtomicLongArray(segments.size)
-        val completedFlags = BooleanArray(segments.size)
-        segments.forEachIndexed { idx, seg ->
-            progressArray.set(idx, seg.downloadedBytes)
-            completedFlags[idx] = seg.isCompleted
+        val poolLock = Any()
+        val mutableSegments = segments.map { seg ->
+            MutableSegment(
+                segmentIndex = seg.segmentIndex,
+                startByte = seg.startByte,
+                endByte = seg.endByte,
+                downloadedBytes = seg.downloadedBytes,
+                isCompleted = seg.isCompleted
+            )
+        }.toMutableList()
+
+        val canWorkSteal = segments.size > 1 && totalBytes > 0L
+        val trackers = List(segments.size) { idx -> LaneTracker(laneIndex = idx) }
+
+        fun totalDownloaded(): Long = synchronized(poolLock) {
+            mutableSegments.sumOf { it.downloadedBytes }
+        }
+
+        fun claimInitialOrSteal(laneIdx: Int): Pair<MutableSegment, Boolean>? = synchronized(poolLock) {
+            // Prefer own unassigned segment slot first
+            val direct = mutableSegments.getOrNull(laneIdx)
+            if (direct != null && !direct.isCompleted && direct.assignedLane == -1) {
+                direct.assignedLane = laneIdx
+                return@synchronized direct to false
+            }
+
+            // Pick any other unclaimed incomplete segment
+            val unclaimed = mutableSegments.firstOrNull { !it.isCompleted && it.assignedLane == -1 }
+            if (unclaimed != null) {
+                unclaimed.assignedLane = laneIdx
+                return@synchronized unclaimed to false
+            }
+
+            if (!canWorkSteal) return@synchronized null
+
+            // Dynamic Tail Work-Stealing (from Ketch & MDM): help the slowest active range!
+            val victim = mutableSegments
+                .filter { !it.isCompleted && it.endByte >= it.startByte }
+                .maxByOrNull { it.remainingBytes() }
+                ?: return@synchronized null
+
+            val rem = victim.remainingBytes()
+            if (rem < MIN_STEAL_BYTES * 2L) return@synchronized null
+
+            val victimCursor = victim.startByte + victim.downloadedBytes
+            val half = rem / 2L
+            val newVictimEnd = victimCursor + half - 1L
+            val stolenStart = newVictimEnd + 1L
+            val stolenEnd = victim.endByte
+
+            if (stolenStart > stolenEnd) return@synchronized null
+            victim.endByte = newVictimEnd
+
+            val stolenSeg = MutableSegment(
+                segmentIndex = mutableSegments.size,
+                startByte = stolenStart,
+                endByte = stolenEnd,
+                downloadedBytes = 0L,
+                isCompleted = false,
+                assignedLane = laneIdx
+            )
+            mutableSegments.add(stolenSeg)
+            stolenSeg to true
         }
 
         RandomAccessFile(partFile, "rw").use { raf ->
@@ -206,14 +331,14 @@ class MultiSegmentDownloadEngine(
 
             coroutineScope {
                 var lastEmitTime = System.currentTimeMillis()
-                var lastBytesSnapshot = sumArray(progressArray)
+                var lastBytesSnapshot = totalDownloaded()
                 var smoothedSpeed = 0.0
 
                 val monitorJob = async {
                     while (true) {
                         delay(450L)
                         val now = System.currentTimeMillis()
-                        val currentTotal = sumArray(progressArray)
+                        val currentTotal = totalDownloaded()
                         val dtSec = ((now - lastEmitTime).coerceAtLeast(1L)) / 1000.0
                         val instantSpeed = ((currentTotal - lastBytesSnapshot).coerceAtLeast(0L)) / dtSec
                         smoothedSpeed = if (smoothedSpeed <= 0.0) {
@@ -231,50 +356,82 @@ class MultiSegmentDownloadEngine(
                         lastEmitTime = now
                         lastBytesSnapshot = currentTotal
 
-                        val snapshots = segments.mapIndexed { idx, seg ->
-                            SegmentSnapshot(
-                                segmentIndex = seg.segmentIndex,
-                                downloadedBytes = progressArray.get(idx),
-                                isCompleted = completedFlags[idx]
-                            )
+                        val (segSnaps, laneSnaps) = synchronized(poolLock) {
+                            val snaps = mutableSegments.map { s ->
+                                SegmentSnapshot(
+                                    segmentIndex = s.segmentIndex,
+                                    startByte = s.startByte,
+                                    endByte = s.endByte,
+                                    downloadedBytes = s.downloadedBytes,
+                                    isCompleted = s.isCompleted
+                                )
+                            }
+                            val lSnaps = trackers.map { t ->
+                                val seg = t.currentSegment
+                                val laneInstSpeed = (t.bytesInWindow / dtSec)
+                                t.bytesInWindow = 0L
+                                t.smoothedSpeed = if (t.state == LaneState.DONE || t.state == LaneState.IDLE) {
+                                    0.0
+                                } else if (t.smoothedSpeed <= 0.0) {
+                                    laneInstSpeed
+                                } else {
+                                    t.smoothedSpeed * 0.6 + laneInstSpeed * 0.4
+                                }
+                                ConnectionLaneSnapshot(
+                                    laneIndex = t.laneIndex,
+                                    startByte = seg?.startByte ?: 0L,
+                                    endByte = seg?.endByte ?: -1L,
+                                    downloadedBytes = seg?.downloadedBytes ?: 0L,
+                                    speedBytesPerSec = t.smoothedSpeed.toLong(),
+                                    state = t.state,
+                                    errorHint = t.errorHint
+                                )
+                            }
+                            snaps to lSnaps
                         }
+
                         onProgress(
                             EngineProgress(
                                 downloadedBytes = currentTotal,
                                 totalBytes = totalBytes,
                                 speedBytesPerSec = speedLong,
                                 etaSeconds = eta,
-                                segments = snapshots
+                                segments = segSnaps,
+                                lanes = laneSnaps
                             )
                         )
                     }
                 }
 
                 try {
-                    val jobs = segments.mapIndexed { idx, segment ->
+                    val jobs = trackers.map { tracker ->
                         async {
-                            if (segment.isCompleted) return@async
-                            downloadSegmentWithRetry(
-                                url = url,
-                                segment = segment,
-                                initialDownloaded = segment.downloadedBytes,
-                                referer = referer,
-                                userAgent = userAgent,
-                                cookie = cookie,
-                                onBytesWritten = { totalSegBytes ->
-                                    progressArray.set(idx, totalSegBytes)
-                                },
-                                onSegmentComplete = {
-                                    completedFlags[idx] = true
-                                },
-                                writeAt = { offset, buffer, length ->
-                                    val byteBuffer = ByteBuffer.wrap(buffer, 0, length)
-                                    var pos = offset
-                                    while (byteBuffer.hasRemaining()) {
-                                        pos += channel.write(byteBuffer, pos)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val claimed = claimInitialOrSteal(tracker.laneIndex) ?: break
+                                val (seg, isStolen) = claimed
+                                tracker.currentSegment = seg
+                                tracker.errorHint = null
+                                tracker.state = if (isStolen) LaneState.STOLEN_TAIL else LaneState.CONNECTING
+
+                                downloadSegmentWithRetry(
+                                    url = url,
+                                    segment = seg,
+                                    poolLock = poolLock,
+                                    tracker = tracker,
+                                    referer = referer,
+                                    userAgent = userAgent,
+                                    cookie = cookie,
+                                    writeAt = { offset, buffer, length ->
+                                        val byteBuffer = ByteBuffer.wrap(buffer, 0, length)
+                                        var pos = offset
+                                        while (byteBuffer.hasRemaining()) {
+                                            pos += channel.write(byteBuffer, pos)
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
+                            tracker.state = LaneState.DONE
                         }
                     }
                     jobs.awaitAll()
@@ -286,94 +443,153 @@ class MultiSegmentDownloadEngine(
             channel.force(false)
         }
 
-        val finalDownloaded = sumArray(progressArray)
-        val finalSnapshots = segments.mapIndexed { idx, seg ->
-            SegmentSnapshot(
-                segmentIndex = seg.segmentIndex,
-                downloadedBytes = progressArray.get(idx),
-                isCompleted = true
-            )
+        val (finalDownloaded, finalSegSnaps, finalLaneSnaps) = synchronized(poolLock) {
+            val sum = mutableSegments.sumOf { it.downloadedBytes }
+            val snaps = mutableSegments.map { s ->
+                SegmentSnapshot(
+                    segmentIndex = s.segmentIndex,
+                    startByte = s.startByte,
+                    endByte = s.endByte,
+                    downloadedBytes = s.downloadedBytes,
+                    isCompleted = true
+                )
+            }
+            val lSnaps = trackers.map { t ->
+                val seg = t.currentSegment
+                ConnectionLaneSnapshot(
+                    laneIndex = t.laneIndex,
+                    startByte = seg?.startByte ?: 0L,
+                    endByte = seg?.endByte ?: -1L,
+                    downloadedBytes = seg?.downloadedBytes ?: 0L,
+                    speedBytesPerSec = 0L,
+                    state = LaneState.DONE
+                )
+            }
+            Triple(sum, snaps, lSnaps)
         }
+
         onProgress(
             EngineProgress(
                 downloadedBytes = finalDownloaded,
                 totalBytes = totalBytes,
                 speedBytesPerSec = 0L,
                 etaSeconds = 0L,
-                segments = finalSnapshots
+                segments = finalSegSnaps,
+                lanes = finalLaneSnaps
             )
         )
     }
 
     private suspend fun downloadSegmentWithRetry(
         url: String,
-        segment: SegmentEntity,
-        initialDownloaded: Long,
+        segment: MutableSegment,
+        poolLock: Any,
+        tracker: LaneTracker,
         referer: String?,
         userAgent: String?,
         cookie: String?,
-        onBytesWritten: (Long) -> Unit,
-        onSegmentComplete: () -> Unit,
         writeAt: (offset: Long, buffer: ByteArray, length: Int) -> Unit
     ) {
-        var downloaded = initialDownloaded
         var attempt = 0
 
         while (true) {
             coroutineContext.ensureActive()
-            val expectedLen = segment.totalLength
-            if (expectedLen > 0L && downloaded >= expectedLen) {
-                onSegmentComplete()
-                return
+            val (startOffset, targetEnd, alreadyDone) = synchronized(poolLock) {
+                if (segment.isCompleted) return
+                if (segment.endByte >= segment.startByte && segment.remainingBytes() <= 0L) {
+                    segment.isCompleted = true
+                    return
+                }
+                Triple(
+                    segment.startByte + segment.downloadedBytes,
+                    segment.endByte,
+                    segment.downloadedBytes
+                )
             }
 
             try {
+                if (tracker.state != LaneState.STOLEN_TAIL) {
+                    tracker.state = LaneState.CONNECTING
+                }
+
                 val reqBuilder = buildRequest(url, referer, userAgent, cookie).get()
-                val startOffset = segment.startByte + downloaded
-                if (segment.endByte >= 0L) {
-                    reqBuilder.header("Range", "bytes=$startOffset-${segment.endByte}")
+                if (targetEnd >= 0L) {
+                    reqBuilder.header("Range", "bytes=$startOffset-$targetEnd")
                 } else if (startOffset > 0L) {
                     reqBuilder.header("Range", "bytes=$startOffset-")
                 }
 
                 client.newCall(reqBuilder.build()).execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} on segment ${segment.segmentIndex}")
+                        val retryAfterSec = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 10L)
+                        throw HttpStatusException(response.code, retryAfterSec)
                     }
+
                     // If server ignored Range when resuming from > 0, restart cleanly at 0
-                    if (startOffset > 0L && response.code == 200 && segment.segmentIndex == 0) {
-                        downloaded = 0L
-                        onBytesWritten(0L)
+                    if (alreadyDone > 0L && response.code == 200 && segment.segmentIndex == 0) {
+                        synchronized(poolLock) {
+                            segment.downloadedBytes = 0L
+                        }
                     }
 
                     val body = response.body ?: throw IOException("Empty response body")
                     val stream = body.byteStream()
                     val buffer = ByteArray(BUFFER_SIZE)
-                    var writePos = segment.startByte + downloaded
+                    tracker.state = LaneState.RECEIVING
+                    tracker.errorHint = null
 
                     while (true) {
                         coroutineContext.ensureActive()
                         val read = stream.read(buffer)
                         if (read == -1) break
                         if (read > 0) {
-                            speedLimiter.acquire(read)
-                            writeAt(writePos, buffer, read)
-                            writePos += read
-                            downloaded += read
-                            onBytesWritten(downloaded)
+                            var writePos = 0L
+                            var bytesToWrite = 0
+                            synchronized(poolLock) {
+                                val rem = if (segment.endByte >= segment.startByte) {
+                                    (segment.endByte - (segment.startByte + segment.downloadedBytes) + 1L).coerceAtLeast(0L)
+                                } else {
+                                    Long.MAX_VALUE
+                                }
+                                if (rem <= 0L) {
+                                    segment.isCompleted = true
+                                    return@use
+                                }
+                                bytesToWrite = minOf(read.toLong(), rem).toInt()
+                                writePos = segment.startByte + segment.downloadedBytes
+                                segment.downloadedBytes += bytesToWrite
+                                tracker.bytesInWindow += bytesToWrite
+                            }
+
+                            speedLimiter.acquire(bytesToWrite)
+                            writeAt(writePos, buffer, bytesToWrite)
                         }
                     }
                 }
-                onSegmentComplete()
+
+                synchronized(poolLock) {
+                    segment.isCompleted = true
+                }
                 return
             } catch (e: IOException) {
                 coroutineContext.ensureActive()
                 attempt++
+                val isRateLimited = e is HttpStatusException && (e.code == 429 || e.code == 503)
+                tracker.state = LaneState.RETRYING
+                tracker.errorHint = e.message
                 if (attempt >= MAX_RETRIES) throw e
-                delay(minOf(1000L * attempt * attempt, 8000L))
+                val backoffMs = if (isRateLimited && (e as HttpStatusException).retryAfterSec != null) {
+                    e.retryAfterSec!! * 1000L
+                } else {
+                    minOf(900L * attempt * attempt, 8000L)
+                }
+                delay(backoffMs)
             }
         }
     }
+
+    private class HttpStatusException(val code: Int, val retryAfterSec: Long?) :
+        IOException("HTTP $code")
 
     private fun buildRequest(
         url: String,
@@ -387,13 +603,5 @@ class MultiSegmentDownloadEngine(
         if (!referer.isNullOrBlank()) builder.header("Referer", referer)
         if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
         return builder
-    }
-
-    private fun sumArray(arr: AtomicLongArray): Long {
-        var total = 0L
-        for (i in 0 until arr.length()) {
-            total += arr.get(i)
-        }
-        return total
     }
 }

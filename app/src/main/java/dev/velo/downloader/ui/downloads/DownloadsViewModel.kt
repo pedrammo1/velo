@@ -10,6 +10,7 @@ import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
+import dev.velo.downloader.engine.ConnectionLaneSnapshot
 import dev.velo.downloader.engine.FileActionHelper
 import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.ProbeResult
@@ -47,6 +48,7 @@ data class AddSheetDraft(
     val referer: String = "",
     val userAgent: String = "",
     val cookie: String = "",
+    val expectedChecksum: String = "",
     val scheduleDelayMinutes: Int = 0,
     val isProbing: Boolean = false,
     val probeResult: ProbeResult? = null,
@@ -65,9 +67,12 @@ data class DownloadsUiState(
     val items: List<DownloadWithSegments> = emptyList(),
     val completedItems: List<DownloadWithSegments> = emptyList(),
     val speedHistory: Map<Long, List<Float>> = emptyMap(),
+    val liveLanes: Map<Long, List<ConnectionLaneSnapshot>> = emptyMap(),
     val selectedTab: DownloadTabFilter = DownloadTabFilter.ALL,
     val selectedCategory: FileCategory? = null,
+    val searchQuery: String = "",
     val totalActiveSpeed: Long = 0L,
+    val overallActiveProgress: Float = 0f,
     val activeCount: Int = 0,
     val clipboardUrl: String? = null,
     val isYtDlpEnabled: Boolean = false,
@@ -82,6 +87,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val selectedTab = MutableStateFlow(DownloadTabFilter.ALL)
     private val selectedCategory = MutableStateFlow<FileCategory?>(null)
+    private val searchQueryFlow = MutableStateFlow("")
     private val clipboardUrl = MutableStateFlow<String?>(null)
     private val dismissedClipboardUrls = mutableSetOf<String>()
 
@@ -92,25 +98,28 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         combine(
             repo.downloadsFlow,
             coordinator.speedHistory,
+            coordinator.liveLanes,
             selectedTab,
             selectedCategory
-        ) { allDownloads, speeds, tab, cat ->
-            Quad(allDownloads, speeds, tab, cat)
+        ) { allDownloads, speeds, lanes, tab, cat ->
+            Quint(allDownloads, speeds, lanes, tab, cat)
         },
         combine(
+            searchQueryFlow,
             clipboardUrl,
             extensions.extensionsFlow,
             repo.settingsFlow
-        ) { clip, extStates, settings ->
-            Triple(clip, extStates, settings)
+        ) { query, clip, extStates, settings ->
+            Quad(query, clip, extStates, settings)
         }
     ) { left, right ->
-        val (allDownloads, speeds, tab, cat) = left
-        val (clip, extStates, settings) = right
+        val (allDownloads, speeds, lanes, tab, cat) = left
+        val (query, clip, extStates, settings) = right
 
         val ytDlpEnabled = extStates.firstOrNull { it.descriptor.id == ExtensionIds.YT_DLP }
             ?.entity?.enabled ?: false
 
+        val cleanQuery = query.trim().lowercase()
         val filtered = allDownloads.filter { item ->
             val dl = item.download
             val tabMatch = when (tab) {
@@ -122,18 +131,30 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     dl.status == DownloadStatus.FAILED
             }
             val catMatch = cat == null || dl.category == cat
-            tabMatch && catMatch
+            val qMatch = cleanQuery.isEmpty() || dl.fileName.lowercase().contains(cleanQuery)
+            tabMatch && catMatch && qMatch
         }
 
         val activeList = allDownloads.map { it.download }.filter { it.isActive }
+        val knownTotals = activeList.filter { it.totalBytes > 0L }
+        val overallProgress = if (knownTotals.isNotEmpty()) {
+            val totalSum = knownTotals.sumOf { it.totalBytes }.coerceAtLeast(1L)
+            val doneSum = knownTotals.sumOf { it.downloadedBytes }
+            (doneSum.toFloat() / totalSum.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
         val completedList = allDownloads.filter { it.download.status == DownloadStatus.COMPLETED }
         DownloadsUiState(
             items = filtered,
             completedItems = completedList,
             speedHistory = speeds,
+            liveLanes = lanes,
             selectedTab = tab,
             selectedCategory = cat,
+            searchQuery = query,
             totalActiveSpeed = activeList.sumOf { it.speedBytesPerSec },
+            overallActiveProgress = overallProgress,
             activeCount = activeList.size,
             clipboardUrl = if (settings.clipboardMonitorEnabled) clip else null,
             isYtDlpEnabled = ytDlpEnabled,
@@ -146,6 +167,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+    private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
     fun selectTab(tab: DownloadTabFilter) {
         selectedTab.value = tab
@@ -154,6 +176,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectCategory(category: FileCategory?) {
         selectedCategory.value = if (selectedCategory.value == category) null else category
     }
+
+    fun updateSearchQuery(query: String) {
+        searchQueryFlow.value = query
+    }
+
+    fun toggleSlowLane() = coordinator.toggleSlowLane()
+
+    fun setPriority(id: Long, priority: Int) = coordinator.setPriority(id, priority)
 
     fun onClipboardUrlDetected(url: String) {
         if (url !in dismissedClipboardUrls) {
@@ -228,6 +258,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             userAgent = userAgent,
             cookie = cookie
         )
+    }
+
+    fun updateDraftChecksum(checksum: String) {
+        _addDraft.value = _addDraft.value.copy(expectedChecksum = checksum)
     }
 
     fun updateDraftScheduleDelay(minutes: Int) {
@@ -380,6 +414,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     referer = draft.referer,
                     userAgent = draft.userAgent,
                     cookie = draft.cookie,
+                    expectedChecksum = draft.expectedChecksum,
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
@@ -452,6 +487,19 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             storedMime = item.download.mimeType,
             forceChooser = false
         )
+    }
+
+    fun openCompletedFileById(context: Context, downloadId: Long) {
+        viewModelScope.launch {
+            val dl = repo.getDownload(downloadId) ?: return@launch
+            FileActionHelper.openFile(
+                context = context,
+                uriString = dl.outputUri,
+                fileName = dl.fileName,
+                storedMime = dl.mimeType,
+                forceChooser = false
+            )
+        }
     }
 
     fun openFileWithChooser(context: Context, item: DownloadWithSegments) {

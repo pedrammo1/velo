@@ -61,7 +61,12 @@ data class DownloadEntity(
     val thumbnailUrl: String? = null,
     val scheduledAtMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val completedAtMillis: Long? = null
+    val completedAtMillis: Long? = null,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val serverLatencyMs: Long = -1L,
+    val expectedChecksum: String? = null,
+    val priority: Int = 1
 ) {
     val progressFraction: Float
         get() = when {

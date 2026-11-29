@@ -88,6 +88,7 @@ fun AddDownloadSheet(
     onFileNameChange: (String) -> Unit,
     onSegmentsChange: (Int) -> Unit,
     onHeadersChange: (String, String, String) -> Unit,
+    onChecksumChange: (String) -> Unit,
     onScheduleDelayChange: (Int) -> Unit,
     onProbeUrl: () -> Unit,
     onFetchYtDlp: () -> Unit,
@@ -584,6 +585,14 @@ fun AddDownloadSheet(
                         value = draft.userAgent,
                         onValueChange = { onHeadersChange(draft.referer, it, draft.cookie) },
                         label = { Text("User-Agent") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = draft.expectedChecksum,
+                        onValueChange = onChecksumChange,
+                        label = { Text("Expected SHA-256 or MD5 (optional)") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()

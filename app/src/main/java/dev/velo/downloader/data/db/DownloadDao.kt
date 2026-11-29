@@ -21,7 +21,7 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadEntity?
 
-    @Query("SELECT * FROM downloads WHERE status IN (:statuses) ORDER BY createdAtMillis ASC")
+    @Query("SELECT * FROM downloads WHERE status IN (:statuses) ORDER BY priority DESC, createdAtMillis ASC")
     suspend fun getByStatuses(statuses: List<DownloadStatus>): List<DownloadEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -91,6 +91,12 @@ interface DownloadDao {
 
     @Query("UPDATE downloads SET fileName = :fileName WHERE id = :id")
     suspend fun updateFileName(id: Long, fileName: String)
+
+    @Query("UPDATE downloads SET etag = :etag, lastModified = :lastModified, serverLatencyMs = :latencyMs WHERE id = :id")
+    suspend fun updateServerValidationMetadata(id: Long, etag: String?, lastModified: String?, latencyMs: Long)
+
+    @Query("UPDATE downloads SET priority = :priority WHERE id = :id")
+    suspend fun updatePriority(id: Long, priority: Int)
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteDownload(id: Long)

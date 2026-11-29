@@ -8,6 +8,7 @@ import dev.velo.downloader.data.db.DownloadEngineType
 import dev.velo.downloader.data.db.DownloadEntity
 import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.FileCategory
+import dev.velo.downloader.data.db.SegmentEntity
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
 import dev.velo.downloader.data.repo.DownloadRepository
@@ -48,6 +49,9 @@ class DownloadEngineCoordinator(
     private val _speedHistory = MutableStateFlow<Map<Long, List<Float>>>(emptyMap())
     val speedHistory: StateFlow<Map<Long, List<Float>>> = _speedHistory.asStateFlow()
 
+    private val _liveLanes = MutableStateFlow<Map<Long, List<ConnectionLaneSnapshot>>>(emptyMap())
+    val liveLanes: StateFlow<Map<Long, List<ConnectionLaneSnapshot>>> = _liveLanes.asStateFlow()
+
     @Volatile
     private var currentSettings = VeloSettings()
 
@@ -55,15 +59,10 @@ class DownloadEngineCoordinator(
         scope.launch {
             repository.settingsFlow.collect { settings ->
                 currentSettings = settings
-                speedLimiter.limitBytesPerSec = if (settings.speedLimitKbps > 0) {
-                    settings.speedLimitKbps * 1024L
-                } else {
-                    0L
-                }
+                applyEffectiveSpeedLimit(settings)
             }
         }
         scope.launch {
-            // Reset any dangling active downloads from an abrupt process kill to PAUSED
             val dangling = repository.getByStatuses(
                 listOf(DownloadStatus.CONNECTING, DownloadStatus.DOWNLOADING, DownloadStatus.MERGING)
             )
@@ -72,6 +71,13 @@ class DownloadEngineCoordinator(
             }
             dispatchQueue()
         }
+    }
+
+    private fun applyEffectiveSpeedLimit(settings: VeloSettings) {
+        val globalBps = if (settings.speedLimitKbps > 0) settings.speedLimitKbps * 1024L else Long.MAX_VALUE
+        val slowBps = if (settings.slowLaneEnabled) settings.slowLaneKbps * 1024L else Long.MAX_VALUE
+        val effective = minOf(globalBps, slowBps)
+        speedLimiter.limitBytesPerSec = if (effective == Long.MAX_VALUE) 0L else effective
     }
 
     suspend fun probeUrl(
@@ -90,6 +96,8 @@ class DownloadEngineCoordinator(
         referer: String? = null,
         userAgent: String? = null,
         cookie: String? = null,
+        expectedChecksum: String? = null,
+        priority: Int = 1,
         scheduledAtMillis: Long? = null,
         targetTreeUri: String? = null
     ): Long {
@@ -114,6 +122,8 @@ class DownloadEngineCoordinator(
             referer = referer?.takeIf { it.isNotBlank() },
             userAgent = userAgent?.takeIf { it.isNotBlank() },
             cookie = cookie?.takeIf { it.isNotBlank() },
+            expectedChecksum = expectedChecksum?.trim()?.takeIf { it.isNotBlank() },
+            priority = priority.coerceIn(0, 2),
             partFilePath = partFile.absolutePath,
             targetTreeUri = targetTreeUri?.takeIf { it.isNotBlank() },
             scheduledAtMillis = scheduledAtMillis
@@ -140,6 +150,7 @@ class DownloadEngineCoordinator(
         audioOnly: Boolean,
         extHint: String,
         thumbnailUrl: String?,
+        priority: Int = 1,
         scheduledAtMillis: Long? = null,
         targetTreeUri: String? = null
     ): Long {
@@ -164,6 +175,7 @@ class DownloadEngineCoordinator(
             totalBytes = 10_000L,
             segmentCount = 1,
             supportsRange = false,
+            priority = priority.coerceIn(0, 2),
             status = if (isScheduled) DownloadStatus.SCHEDULED else DownloadStatus.QUEUED,
             partFilePath = tempDir.absolutePath,
             targetTreeUri = targetTreeUri?.takeIf { it.isNotBlank() },
@@ -185,6 +197,19 @@ class DownloadEngineCoordinator(
         return id
     }
 
+    fun setPriority(id: Long, priority: Int) {
+        scope.launch {
+            repository.updatePriority(id, priority.coerceIn(0, 2))
+            dispatchQueue()
+        }
+    }
+
+    fun toggleSlowLane() {
+        scope.launch {
+            repository.setSlowLaneEnabled(!currentSettings.slowLaneEnabled)
+        }
+    }
+
     fun pause(id: Long) {
         scope.launch {
             activeJobs.remove(id)?.cancel()
@@ -195,7 +220,7 @@ class DownloadEngineCoordinator(
             if (entity.status != DownloadStatus.COMPLETED) {
                 repository.updateStatus(id, DownloadStatus.PAUSED)
             }
-            clearSpeedHistory(id)
+            clearLiveMetrics(id)
             dispatchQueue()
         }
     }
@@ -225,7 +250,7 @@ class DownloadEngineCoordinator(
                 extensions.ytDlp.cancel(ytDlpProcessId(id))
             }
             repository.updateStatus(id, DownloadStatus.CANCELED)
-            clearSpeedHistory(id)
+            clearLiveMetrics(id)
             dispatchQueue()
         }
     }
@@ -249,7 +274,7 @@ class DownloadEngineCoordinator(
                 }
             }
             repository.deleteDownload(id)
-            clearSpeedHistory(id)
+            clearLiveMetrics(id)
             dispatchQueue()
         }
     }
@@ -278,7 +303,7 @@ class DownloadEngineCoordinator(
                     extensions.ytDlp.cancel(ytDlpProcessId(id))
                 }
                 repository.updateStatus(id, DownloadStatus.PAUSED)
-                clearSpeedHistory(id)
+                clearLiveMetrics(id)
             }
             val queued = repository.getByStatuses(listOf(DownloadStatus.QUEUED))
             queued.forEach { repository.updateStatus(it.id, DownloadStatus.PAUSED) }
@@ -315,6 +340,7 @@ class DownloadEngineCoordinator(
         dispatchMutex.withLock {
             val settings = repository.settingsFlow.first()
             currentSettings = settings
+            applyEffectiveSpeedLimit(settings)
 
             if (settings.wifiOnly && !isOnUnmeteredWifi()) {
                 syncForegroundService()
@@ -343,7 +369,7 @@ class DownloadEngineCoordinator(
                 DownloadEngineType.YT_DLP -> runYtDlp(entity)
             }
         } catch (_: CancellationException) {
-            // Pause/Cancel handled explicitly by caller
+            // Pause/Cancel handled explicitly
         } catch (e: Exception) {
             val current = repository.getDownload(downloadId)
             if (current != null &&
@@ -361,7 +387,7 @@ class DownloadEngineCoordinator(
             }
         } finally {
             activeJobs.remove(downloadId)
-            clearSpeedHistory(downloadId)
+            clearLiveMetrics(downloadId)
             dispatchQueue()
         }
     }
@@ -410,12 +436,51 @@ class DownloadEngineCoordinator(
                 segmentCount = segments.size,
                 partFilePath = entity.partFilePath
             )
+            repository.updateServerValidationMetadata(
+                id = entity.id,
+                etag = probe.etag,
+                lastModified = probe.lastModified,
+                latencyMs = probe.serverLatencyMs
+            )
             repository.replaceSegments(entity.id, segments)
             entity = repository.getDownload(entity.id) ?: entity
+        } else if (entity.downloadedBytes > 0L && (!entity.etag.isNullOrBlank() || !entity.lastModified.isNullOrBlank())) {
+            // Ketch / MDM safety: validate ETag & Last-Modified before appending to partial file on resume
+            runCatching {
+                multiSegmentEngine.probe(
+                    url = entity.url,
+                    referer = entity.referer,
+                    userAgent = entity.userAgent,
+                    cookie = entity.cookie
+                )
+            }.onSuccess { probe ->
+                val etagMismatch = !entity.etag.isNullOrBlank() &&
+                    !probe.etag.isNullOrBlank() &&
+                    entity.etag != probe.etag
+                val modMismatch = !entity.lastModified.isNullOrBlank() &&
+                    !probe.lastModified.isNullOrBlank() &&
+                    entity.lastModified != probe.lastModified
+                val sizeMismatch = entity.totalBytes > 0L &&
+                    probe.totalBytes > 0L &&
+                    entity.totalBytes != probe.totalBytes
+
+                if (etagMismatch || modMismatch || sizeMismatch) {
+                    throw IllegalStateException("File changed on server — use Refresh Link or redownload")
+                }
+                if (probe.serverLatencyMs > 0L) {
+                    repository.updateServerValidationMetadata(
+                        id = entity.id,
+                        etag = probe.etag ?: entity.etag,
+                        lastModified = probe.lastModified ?: entity.lastModified,
+                        latencyMs = probe.serverLatencyMs
+                    )
+                }
+            }
         }
 
         val partFile = File(entity.partFilePath)
         var lastSegmentPersistTime = 0L
+        var lastSegmentSignature = segments.map { it.segmentIndex to it.endByte }
 
         multiSegmentEngine.download(
             url = entity.url,
@@ -427,6 +492,9 @@ class DownloadEngineCoordinator(
             cookie = entity.cookie
         ) { progress ->
             appendSpeedSample(entity.id, progress.speedBytesPerSec.toFloat())
+            if (progress.lanes.isNotEmpty()) {
+                _liveLanes.value = _liveLanes.value + (entity.id to progress.lanes)
+            }
             repository.updateProgress(
                 id = entity.id,
                 status = DownloadStatus.DOWNLOADING,
@@ -435,15 +503,34 @@ class DownloadEngineCoordinator(
                 eta = progress.etaSeconds
             )
             val now = System.currentTimeMillis()
-            if (now - lastSegmentPersistTime > 900L || progress.segments.all { it.isCompleted }) {
+            val curSignature = progress.segments.map { it.segmentIndex to it.endByte }
+            val structureChanged = curSignature != lastSegmentSignature
+            if (structureChanged || now - lastSegmentPersistTime > 900L || progress.segments.all { it.isCompleted }) {
                 lastSegmentPersistTime = now
-                progress.segments.forEach { snap ->
-                    repository.updateSegmentProgress(
-                        downloadId = entity.id,
-                        segmentIndex = snap.segmentIndex,
-                        downloadedBytes = snap.downloadedBytes,
-                        isCompleted = snap.isCompleted
+                if (structureChanged) {
+                    lastSegmentSignature = curSignature
+                    repository.replaceSegments(
+                        entity.id,
+                        progress.segments.map { snap ->
+                            SegmentEntity(
+                                downloadId = entity.id,
+                                segmentIndex = snap.segmentIndex,
+                                startByte = snap.startByte,
+                                endByte = snap.endByte,
+                                downloadedBytes = snap.downloadedBytes,
+                                isCompleted = snap.isCompleted
+                            )
+                        }
                     )
+                } else {
+                    progress.segments.forEach { snap ->
+                        repository.updateSegmentProgress(
+                            downloadId = entity.id,
+                            segmentIndex = snap.segmentIndex,
+                            downloadedBytes = snap.downloadedBytes,
+                            isCompleted = snap.isCompleted
+                        )
+                    }
                 }
             }
         }
@@ -455,6 +542,19 @@ class DownloadEngineCoordinator(
             speed = 0L,
             eta = 0L
         )
+
+        // Optional expected checksum verification (from Ketch)
+        val expectedHash = entity.expectedChecksum?.trim()?.takeIf { it.isNotEmpty() }
+        if (expectedHash != null) {
+            val actual = FileActionHelper.computeChecksumsForFile(partFile)
+            val matches = actual != null && (
+                expectedHash.equals(actual.sha256, ignoreCase = true) ||
+                    expectedHash.equals(actual.md5, ignoreCase = true)
+                )
+            if (!matches) {
+                throw IllegalStateException("Checksum mismatch (expected ${expectedHash.take(12)}...)")
+            }
+        }
 
         val settings = currentSettings
         val uriString = MediaStoreExporter.exportToDownloads(
@@ -581,8 +681,9 @@ class DownloadEngineCoordinator(
         _speedHistory.value = _speedHistory.value + (downloadId to updated)
     }
 
-    private fun clearSpeedHistory(downloadId: Long) {
+    private fun clearLiveMetrics(downloadId: Long) {
         _speedHistory.value = _speedHistory.value - downloadId
+        _liveLanes.value = _liveLanes.value - downloadId
     }
 
     private fun isOnUnmeteredWifi(): Boolean {

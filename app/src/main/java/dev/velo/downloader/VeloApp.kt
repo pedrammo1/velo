@@ -7,6 +7,7 @@ import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.VeloPreferences
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.repo.DownloadRepository
+import dev.velo.downloader.engine.DohDnsResolver
 import dev.velo.downloader.engine.DownloadEngineCoordinator
 import dev.velo.downloader.extensions.ExtensionRegistry
 import dev.velo.downloader.service.ScheduledDownloadWorker
@@ -64,6 +65,7 @@ class VeloApp : Application() {
         }
 
         okHttpClient = OkHttpClient.Builder()
+            .dns(DohDnsResolver { activeProxySettings.dnsProvider })
             .proxySelector(dynamicProxySelector)
             .followRedirects(true)
             .followSslRedirects(true)

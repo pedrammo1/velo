@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
@@ -52,6 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -95,9 +98,12 @@ import coil3.compose.AsyncImage
 import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.FileCategory
+import dev.velo.downloader.engine.ConnectionLaneSnapshot
 import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.theme.CategoryAvatar
+import dev.velo.downloader.ui.theme.ConnectionLanesPanel
 import dev.velo.downloader.ui.theme.SegmentProgressStrip
+import dev.velo.downloader.ui.theme.ServerLatencyBadge
 import dev.velo.downloader.ui.theme.SpeedSparklineChart
 import dev.velo.downloader.ui.theme.m3PressScale
 
@@ -107,6 +113,9 @@ fun DownloadsScreen(
     uiState: DownloadsUiState,
     onSelectTab: (DownloadTabFilter) -> Unit,
     onSelectCategory: (FileCategory?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleSlowLane: () -> Unit,
+    onBoostPriority: (Long) -> Unit,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onPauseAll: () -> Unit,
@@ -128,6 +137,7 @@ fun DownloadsScreen(
     var expandedId by remember { mutableStateOf<Long?>(null) }
     var refreshTarget by remember { mutableStateOf<DownloadWithSegments?>(null) }
     var deleteTarget by remember { mutableStateOf<DownloadWithSegments?>(null) }
+    var showSearch by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -143,6 +153,20 @@ fun DownloadsScreen(
                     )
                 },
                 actions = {
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (showSearch && uiState.searchQuery.isNotBlank()) {
+                                onSearchQueryChange("")
+                            }
+                            showSearch = !showSearch
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = "Search downloads"
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
                     FilledTonalIconButton(onClick = onPauseAll) {
                         Icon(Icons.Rounded.Pause, contentDescription = "Pause All")
                     }
@@ -177,34 +201,74 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (showSearch || uiState.searchQuery.isNotBlank()) {
+                item(key = "search_bar") {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text("Filter downloads by name or domain...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             // Expressive M3 Hero Status Strip
             item(key = "hero_status") {
+                val slowLane = uiState.settings.slowLaneEnabled
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = if (uiState.activeCount > 0) cs.primaryContainer else cs.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (uiState.activeCount > 0) cs.primary else cs.surfaceContainerHighest,
-                                modifier = Modifier.size(40.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(44.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Speed,
-                                        contentDescription = null,
-                                        tint = if (uiState.activeCount > 0) cs.onPrimary else cs.primary,
-                                        modifier = Modifier.size(20.dp)
+                                if (uiState.activeCount > 0) {
+                                    CircularProgressIndicator(
+                                        progress = { uiState.overallActiveProgress.coerceIn(0.03f, 1f) },
+                                        strokeWidth = 3.5.dp,
+                                        trackColor = cs.onPrimaryContainer.copy(alpha = 0.16f),
+                                        color = cs.primary,
+                                        strokeCap = StrokeCap.Round,
+                                        modifier = Modifier.fillMaxSize()
                                     )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (uiState.activeCount > 0) cs.primary else cs.surfaceContainerHighest,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Speed,
+                                            contentDescription = null,
+                                            tint = if (uiState.activeCount > 0) cs.onPrimary else cs.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                             Column {
@@ -230,6 +294,21 @@ fun DownloadsScreen(
                                 )
                             }
                         }
+
+                        FilterChip(
+                            selected = slowLane,
+                            onClick = onToggleSlowLane,
+                            label = {
+                                Text(
+                                    text = if (slowLane) {
+                                        "🐢 ${uiState.settings.slowLaneKbps}K"
+                                    } else {
+                                        "⚡ Full"
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -356,12 +435,14 @@ fun DownloadsScreen(
                     DownloadCard(
                         item = item,
                         speedSamples = uiState.speedHistory[dl.id].orEmpty(),
+                        lanes = uiState.liveLanes[dl.id].orEmpty(),
                         expanded = expandedId == dl.id,
                         onToggleExpand = {
                             expandedId = if (expandedId == dl.id) null else dl.id
                         },
                         onPause = { onPause(dl.id) },
                         onResume = { onResume(dl.id) },
+                        onBoostPriority = { onBoostPriority(dl.id) },
                         onOpen = { onOpenFile(item) },
                         onShare = { onShareFile(item) },
                         onRequestRefreshLink = { refreshTarget = item },
@@ -407,10 +488,12 @@ fun DownloadsScreen(
 private fun DownloadCard(
     item: DownloadWithSegments,
     speedSamples: List<Float>,
+    lanes: List<ConnectionLaneSnapshot>,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
+    onBoostPriority: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit,
     onRequestRefreshLink: () -> Unit,
@@ -606,7 +689,34 @@ private fun DownloadCard(
                     modifier = Modifier.padding(top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (item.segments.size > 1) {
+                    if (dl.serverLatencyMs > 0L || dl.priority > 1) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ServerLatencyBadge(latencyMs = dl.serverLatencyMs)
+                            if (dl.priority > 1) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = cs.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = "⚡ Urgent",
+                                        color = cs.onTertiaryContainer,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (lanes.isNotEmpty()) {
+                        ConnectionLanesPanel(
+                            lanes = lanes,
+                            totalBytes = dl.totalBytes
+                        )
+                    } else if (item.segments.size > 1) {
                         Text(
                             text = "Segment Threads (${item.segments.size})",
                             color = cs.onSurfaceVariant,
@@ -632,6 +742,16 @@ private fun DownloadCard(
                                 Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text("Share", maxLines = 1)
+                            }
+                        } else if (dl.status == DownloadStatus.QUEUED && dl.priority < 2) {
+                            FilledTonalButton(
+                                onClick = onBoostPriority,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Bolt, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Boost", maxLines = 1)
                             }
                         } else {
                             FilledTonalButton(

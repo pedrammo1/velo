@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.VeloApp
+import dev.velo.downloader.data.prefs.AccentPalette
+import dev.velo.downloader.data.prefs.DnsProvider
 import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
@@ -59,6 +61,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { repo.setAmoledBlack(enabled) }
     }
 
+    fun setAccentPalette(palette: AccentPalette) {
+        viewModelScope.launch { repo.setAccentPalette(palette) }
+    }
+
     fun setDefaultSegments(count: Int) {
         viewModelScope.launch { repo.setDefaultSegmentCount(count) }
     }
@@ -73,6 +79,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setSpeedLimitKbps(kbps: Int) {
         viewModelScope.launch { repo.setSpeedLimitKbps(kbps) }
+    }
+
+    fun setSlowLaneKbps(kbps: Int) {
+        viewModelScope.launch { repo.setSlowLaneKbps(kbps) }
+    }
+
+    fun setKeepCpuAwake(enabled: Boolean) {
+        viewModelScope.launch { repo.setKeepCpuAwake(enabled) }
+    }
+
+    fun setDnsProvider(provider: DnsProvider) {
+        viewModelScope.launch { repo.setDnsProvider(provider) }
     }
 
     fun resetDownloadEngineDefaults() {

@@ -6,8 +6,12 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,13 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
@@ -64,12 +71,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.velo.downloader.BuildConfig
+import dev.velo.downloader.data.prefs.AccentPalette
+import dev.velo.downloader.data.prefs.DnsProvider
 import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
@@ -91,10 +103,13 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onAmoledBlackChange: (Boolean) -> Unit,
+    onAccentPaletteChange: (AccentPalette) -> Unit,
     onDefaultSegmentsChange: (Int) -> Unit,
     onMaxConcurrentChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSpeedLimitChange: (Int) -> Unit,
+    onSlowLaneKbpsChange: (Int) -> Unit,
+    onKeepCpuAwakeChange: (Boolean) -> Unit,
     onResetDownloadEngine: () -> Unit,
     onClipboardMonitorChange: (Boolean) -> Unit,
     onAutoCategorizeChange: (Boolean) -> Unit,
@@ -104,6 +119,7 @@ fun SettingsScreen(
     onSearchEngineChange: (SearchEngine) -> Unit,
     onBrowserForceDarkChange: (Boolean) -> Unit,
     onProxyConfigChange: (Boolean, ProxyType, String, Int) -> Unit,
+    onDnsProviderChange: (DnsProvider) -> Unit,
     onCheckForUpdates: () -> Unit,
     onInstallDownloadedUpdate: () -> Unit
 ) {
@@ -222,6 +238,59 @@ fun SettingsScreen(
                             M3Switch(checked = settings.amoledBlack, onCheckedChange = onAmoledBlackChange)
                         }
                     )
+
+                    M3SettingsDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                    ) {
+                        M3SettingsItem(
+                            icon = Icons.Rounded.Palette,
+                            title = "Accent Color",
+                            subtitle = if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                "${settings.accentPalette.label} (turn off Dynamic Color to override)"
+                            } else {
+                                settings.accentPalette.label
+                            }
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AccentPalette.entries.forEach { palette ->
+                                val selected = palette == settings.accentPalette
+                                val swatchColor = Color(palette.primaryLight)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(2.5.dp, cs.onSurface, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable { onAccentPaletteChange(palette) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = palette.label,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -324,6 +393,52 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    M3SettingsDivider()
+
+                    Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                        M3SettingsItem(
+                            icon = Icons.Rounded.Speed,
+                            title = "Slow Lane Speed Limit",
+                            subtitle = "${settings.slowLaneKbps} KB/s when Slow Lane toggle is active",
+                            iconContainerColor = cs.secondaryContainer,
+                            iconTint = cs.onSecondaryContainer
+                        )
+                        val slowPresets = listOf(
+                            256 to "256 KB/s",
+                            512 to "512 KB/s",
+                            1024 to "1 MB/s",
+                            2048 to "2 MB/s"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            slowPresets.forEach { (kbps, label) ->
+                                FilterChip(
+                                    selected = settings.slowLaneKbps == kbps,
+                                    onClick = { onSlowLaneKbpsChange(kbps) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+
+                    M3SettingsDivider()
+
+                    M3SettingsItem(
+                        icon = Icons.Rounded.BatteryChargingFull,
+                        title = "Keep CPU Awake During Downloads",
+                        subtitle = "Hold partial WakeLock so transfers never stall screen-off",
+                        iconContainerColor = cs.tertiaryContainer,
+                        iconTint = cs.onTertiaryContainer,
+                        trailing = {
+                            M3Switch(checked = settings.keepCpuAwake, onCheckedChange = onKeepCpuAwakeChange)
+                        }
+                    )
 
                     M3SettingsDivider()
 
@@ -577,6 +692,37 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Apply Proxy Settings")
+                        }
+                    }
+
+                    M3SettingsDivider()
+
+                    Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                        M3SettingsItem(
+                            icon = Icons.Rounded.Dns,
+                            title = "Encrypted DNS (DoH)",
+                            subtitle = settings.dnsProvider.label,
+                            iconContainerColor = cs.secondaryContainer,
+                            iconTint = cs.onSecondaryContainer
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DnsProvider.entries.forEach { provider ->
+                                val selected = provider == settings.dnsProvider
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onDnsProviderChange(provider) },
+                                    label = { Text(provider.label) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Rounded.Check, null) }
+                                    } else null
+                                )
+                            }
                         }
                     }
                 }

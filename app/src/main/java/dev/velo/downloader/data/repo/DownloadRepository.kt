@@ -7,6 +7,8 @@ import dev.velo.downloader.data.db.DownloadWithSegments
 import dev.velo.downloader.data.db.ExtensionEntity
 import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.db.SegmentEntity
+import dev.velo.downloader.data.prefs.AccentPalette
+import dev.velo.downloader.data.prefs.DnsProvider
 import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.ThemeMode
@@ -86,6 +88,11 @@ class DownloadRepository(
 
     suspend fun updateFileName(id: Long, fileName: String) = dao.updateFileName(id, fileName)
 
+    suspend fun updateServerValidationMetadata(id: Long, etag: String?, lastModified: String?, latencyMs: Long) =
+        dao.updateServerValidationMetadata(id, etag, lastModified, latencyMs)
+
+    suspend fun updatePriority(id: Long, priority: Int) = dao.updatePriority(id, priority)
+
     suspend fun deleteDownload(id: Long) = dao.deleteDownload(id)
 
     suspend fun getSegments(downloadId: Long): List<SegmentEntity> = dao.getSegments(downloadId)
@@ -141,4 +148,14 @@ class DownloadRepository(
 
     suspend fun setProxyConfig(enabled: Boolean, type: ProxyType, host: String, port: Int) =
         preferences.setProxyConfig(enabled, type, host, port)
+
+    suspend fun setAccentPalette(palette: AccentPalette) = preferences.setAccentPalette(palette)
+
+    suspend fun setSlowLaneEnabled(enabled: Boolean) = preferences.setSlowLaneEnabled(enabled)
+
+    suspend fun setSlowLaneKbps(kbps: Int) = preferences.setSlowLaneKbps(kbps)
+
+    suspend fun setKeepCpuAwake(enabled: Boolean) = preferences.setKeepCpuAwake(enabled)
+
+    suspend fun setDnsProvider(provider: DnsProvider) = preferences.setDnsProvider(provider)
 }

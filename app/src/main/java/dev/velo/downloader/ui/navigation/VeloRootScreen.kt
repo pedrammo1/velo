@@ -73,6 +73,8 @@ private enum class VeloTab(
 fun VeloRootScreen(
     sharedIncomingUrl: String?,
     onConsumedIncomingUrl: () -> Unit,
+    pendingOpenDownloadId: Long? = null,
+    onConsumedOpenDownloadId: () -> Unit = {},
     downloadsViewModel: DownloadsViewModel = viewModel(),
     browserViewModel: BrowserViewModel = viewModel(),
     extensionsViewModel: ExtensionsViewModel = viewModel(),
@@ -103,6 +105,13 @@ fun VeloRootScreen(
             pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
             showAddSheet = true
             onConsumedIncomingUrl()
+        }
+    }
+
+    LaunchedEffect(pendingOpenDownloadId) {
+        if (pendingOpenDownloadId != null && pendingOpenDownloadId > 0L) {
+            downloadsViewModel.openCompletedFileById(context, pendingOpenDownloadId)
+            onConsumedOpenDownloadId()
         }
     }
 
@@ -179,6 +188,9 @@ fun VeloRootScreen(
                     uiState = downloadsState,
                     onSelectTab = downloadsViewModel::selectTab,
                     onSelectCategory = downloadsViewModel::selectCategory,
+                    onSearchQueryChange = downloadsViewModel::updateSearchQuery,
+                    onToggleSlowLane = downloadsViewModel::toggleSlowLane,
+                    onBoostPriority = { id -> downloadsViewModel.setPriority(id, 2) },
                     onPause = downloadsViewModel::pause,
                     onResume = downloadsViewModel::resume,
                     onPauseAll = downloadsViewModel::pauseAll,
@@ -245,10 +257,13 @@ fun VeloRootScreen(
                     onThemeModeChange = settingsViewModel::setThemeMode,
                     onDynamicColorChange = settingsViewModel::setDynamicColor,
                     onAmoledBlackChange = settingsViewModel::setAmoledBlack,
+                    onAccentPaletteChange = settingsViewModel::setAccentPalette,
                     onDefaultSegmentsChange = settingsViewModel::setDefaultSegments,
                     onMaxConcurrentChange = settingsViewModel::setMaxConcurrent,
                     onWifiOnlyChange = settingsViewModel::setWifiOnly,
                     onSpeedLimitChange = settingsViewModel::setSpeedLimitKbps,
+                    onSlowLaneKbpsChange = settingsViewModel::setSlowLaneKbps,
+                    onKeepCpuAwakeChange = settingsViewModel::setKeepCpuAwake,
                     onResetDownloadEngine = settingsViewModel::resetDownloadEngineDefaults,
                     onClipboardMonitorChange = settingsViewModel::setClipboardMonitor,
                     onAutoCategorizeChange = settingsViewModel::setAutoCategorize,
@@ -258,6 +273,7 @@ fun VeloRootScreen(
                     onSearchEngineChange = settingsViewModel::setSearchEngine,
                     onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
                     onProxyConfigChange = settingsViewModel::setProxyConfig,
+                    onDnsProviderChange = settingsViewModel::setDnsProvider,
                     onCheckForUpdates = { settingsViewModel.checkAndInstallUpdate(context) },
                     onInstallDownloadedUpdate = { settingsViewModel.triggerPendingInstall(context) }
                 )
@@ -276,6 +292,7 @@ fun VeloRootScreen(
                 onFileNameChange = downloadsViewModel::updateDraftFileName,
                 onSegmentsChange = downloadsViewModel::updateDraftSegments,
                 onHeadersChange = downloadsViewModel::updateDraftHeaders,
+                onChecksumChange = downloadsViewModel::updateDraftChecksum,
                 onScheduleDelayChange = downloadsViewModel::updateDraftScheduleDelay,
                 onProbeUrl = downloadsViewModel::probeDraftUrl,
                 onFetchYtDlp = downloadsViewModel::enableAndFetchYtDlp,

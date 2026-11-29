@@ -153,4 +153,82 @@ class MultiSegmentEngineTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun workStealingMultiSegmentCapturesEtagLatencyAndLiveLanes() = runBlocking {
+        val payload = ByteArray(2_600_000) { ((it * 7) % 251).toByte() }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "HEAD") {
+                    return MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Accept-Ranges", "bytes")
+                        .addHeader("Content-Length", payload.size.toString())
+                        .addHeader("ETag", "\"v1-etag\"")
+                        .addHeader("Last-Modified", "Wed, 21 Oct 2026 07:28:00 GMT")
+                }
+
+                val rangeHeader = request.getHeader("Range")
+                if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                    val spec = rangeHeader.removePrefix("bytes=").split("-")
+                    val start = spec[0].toInt()
+                    val end = spec[1].toIntOrNull() ?: (payload.size - 1)
+                    val slice = payload.copyOfRange(start, end + 1)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .addHeader("ETag", "\"v1-etag\"")
+                        .addHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                        .addHeader("Content-Length", slice.size.toString())
+                        .setBody(Buffer().write(slice))
+                }
+
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setBody(Buffer().write(payload))
+            }
+        }
+        server.start()
+
+        try {
+            val engine = MultiSegmentDownloadEngine(OkHttpClient())
+            val probe = engine.probe(server.url("/steal-test.bin").toString())
+
+            assertEquals("\"v1-etag\"", probe.etag)
+            assertEquals("Wed, 21 Oct 2026 07:28:00 GMT", probe.lastModified)
+            assertTrue(probe.serverLatencyMs >= 0L)
+            assertTrue(probe.supportsRange)
+
+            val initialSegments = engine.calculateSegments(
+                downloadId = 20L,
+                totalBytes = probe.totalBytes,
+                requestedSegments = 4,
+                supportsRange = probe.supportsRange
+            )
+            assertEquals(4, initialSegments.size)
+
+            val tempFile = File.createTempFile("velo_steal_", ".part")
+            tempFile.deleteOnExit()
+
+            var observedLanes = false
+            var lastBytes = 0L
+            engine.download(
+                url = probe.finalUrl,
+                partFile = tempFile,
+                totalBytes = probe.totalBytes,
+                segments = initialSegments
+            ) { progress ->
+                lastBytes = progress.downloadedBytes
+                if (progress.lanes.isNotEmpty()) {
+                    observedLanes = true
+                }
+            }
+
+            assertEquals(payload.size.toLong(), lastBytes)
+            assertTrue(observedLanes)
+            assertArrayEquals(payload, tempFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
 }

@@ -12,28 +12,30 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.velo.downloader.data.prefs.AccentPalette
 import dev.velo.downloader.data.prefs.ThemeMode
 
-private val VeloLightColorScheme = lightColorScheme(
-    primary = Color(0xFF2855C5),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE4FF),
-    onPrimaryContainer = Color(0xFF00174B),
-    secondary = Color(0xFF006A6A),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF9CF1F0),
-    onSecondaryContainer = Color(0xFF002020),
+private fun buildLightScheme(palette: AccentPalette) = lightColorScheme(
+    primary = Color(palette.primaryLight),
+    onPrimary = Color.White,
+    primaryContainer = lerp(Color(palette.primaryLight), Color.White, 0.80f),
+    onPrimaryContainer = lerp(Color(palette.primaryLight), Color.Black, 0.55f),
+    secondary = Color(palette.secondaryLight),
+    onSecondary = Color.White,
+    secondaryContainer = lerp(Color(palette.secondaryLight), Color.White, 0.80f),
+    onSecondaryContainer = lerp(Color(palette.secondaryLight), Color.Black, 0.55f),
     tertiary = Color(0xFF6E4EA2),
-    onTertiary = Color(0xFFFFFFFF),
+    onTertiary = Color.White,
     tertiaryContainer = Color(0xFFEDDCFF),
     onTertiaryContainer = Color(0xFF270058),
     error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
+    onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
     background = Color(0xFFF6F8FC),
@@ -51,15 +53,15 @@ private val VeloLightColorScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFDDE2EC)
 )
 
-private val VeloDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFB4C5FF),
-    onPrimary = Color(0xFF00297A),
-    primaryContainer = Color(0xFF133F9E),
-    onPrimaryContainer = Color(0xFFDCE4FF),
-    secondary = Color(0xFF80D5D4),
-    onSecondary = Color(0xFF003737),
-    secondaryContainer = Color(0xFF004F4F),
-    onSecondaryContainer = Color(0xFF9CF1F0),
+private fun buildDarkScheme(palette: AccentPalette) = darkColorScheme(
+    primary = Color(palette.primaryDark),
+    onPrimary = lerp(Color(palette.primaryDark), Color.Black, 0.70f),
+    primaryContainer = lerp(Color(palette.primaryLight), Color.Black, 0.35f),
+    onPrimaryContainer = lerp(Color(palette.primaryDark), Color.White, 0.65f),
+    secondary = Color(palette.secondaryDark),
+    onSecondary = lerp(Color(palette.secondaryDark), Color.Black, 0.70f),
+    secondaryContainer = lerp(Color(palette.secondaryLight), Color.Black, 0.35f),
+    onSecondaryContainer = lerp(Color(palette.secondaryDark), Color.White, 0.65f),
     tertiary = Color(0xFFD7BAFF),
     onTertiary = Color(0xFF3E1D70),
     tertiaryContainer = Color(0xFF553688),
@@ -151,6 +153,7 @@ fun VeloTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
     amoledBlack: Boolean = false,
+    accentPalette: AccentPalette = AccentPalette.COBALT,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -164,8 +167,8 @@ fun VeloTheme(
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        isDark -> VeloDarkColorScheme
-        else -> VeloLightColorScheme
+        isDark -> buildDarkScheme(accentPalette)
+        else -> buildLightScheme(accentPalette)
     }
 
     if (isDark && amoledBlack) {

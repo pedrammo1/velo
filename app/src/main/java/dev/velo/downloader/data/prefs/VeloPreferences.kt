@@ -46,6 +46,53 @@ enum class ProxyType(val label: String) {
     SOCKS("SOCKS5")
 }
 
+enum class AccentPalette(
+    val id: String,
+    val label: String,
+    val primaryLight: Long,
+    val primaryDark: Long,
+    val secondaryLight: Long,
+    val secondaryDark: Long
+) {
+    COBALT("cobalt", "Cobalt", 0xFF2855C5, 0xFFB4C5FF, 0xFF006A6A, 0xFF80D5D4),
+    EMERALD("emerald", "Emerald", 0xFF0B6E4F, 0xFF7ADBA8, 0xFF2E6374, 0xFF9ACCE0),
+    VIOLET("violet", "Violet", 0xFF6B4EA3, 0xFFD7BAFF, 0xFF5D5C71, 0xFFC6C4DD),
+    ROSE("rose", "Rose", 0xFFB3266B, 0xFFFFB0CE, 0xFF745660, 0xFFE2BDC8),
+    AMBER("amber", "Amber", 0xFF8A5000, 0xFFFFB963, 0xFF6F5B40, 0xFFDDC2A1),
+    TEAL("teal", "Teal", 0xFF006A6A, 0xFF6CD6D5, 0xFF4A6363, 0xFFB0CCCC),
+    CRIMSON("crimson", "Crimson", 0xFFB3261E, 0xFFFFB4AB, 0xFF775652, 0xFFE7BDB8);
+
+    companion object {
+        fun fromIdOrName(value: String?): AccentPalette {
+            if (value.isNullOrBlank()) return COBALT
+            return entries.firstOrNull {
+                it.id.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
+            } ?: COBALT
+        }
+    }
+}
+
+enum class DnsProvider(
+    val id: String,
+    val label: String,
+    val dohUrl: String?
+) {
+    SYSTEM("system", "System DNS", null),
+    CLOUDFLARE("cloudflare", "Cloudflare (1.1.1.1)", "https://cloudflare-dns.com/dns-query"),
+    ADGUARD("adguard", "AdGuard DNS", "https://dns.adguard-dns.com/dns-query"),
+    GOOGLE("google", "Google (8.8.8.8)", "https://dns.google/dns-query"),
+    QUAD9("quad9", "Quad9", "https://dns.quad9.net/dns-query");
+
+    companion object {
+        fun fromIdOrName(value: String?): DnsProvider {
+            if (value.isNullOrBlank()) return SYSTEM
+            return entries.firstOrNull {
+                it.id.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
+            } ?: SYSTEM
+        }
+    }
+}
+
 val DEFAULT_ADBLOCK_LIST_IDS: Set<String> = setOf(
     "adguard_dns",
     "adguard_mobile",
@@ -57,10 +104,14 @@ data class VeloSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     val amoledBlack: Boolean = false,
+    val accentPalette: AccentPalette = AccentPalette.COBALT,
     val defaultSegmentCount: Int = 8,
     val maxConcurrentDownloads: Int = 3,
     val wifiOnly: Boolean = false,
     val speedLimitKbps: Int = 0,
+    val slowLaneEnabled: Boolean = false,
+    val slowLaneKbps: Int = 512,
+    val keepCpuAwake: Boolean = true,
     val clipboardMonitorEnabled: Boolean = true,
     val autoCategorize: Boolean = true,
     val defaultDownloadFolder: String = "Velo",
@@ -76,7 +127,8 @@ data class VeloSettings(
     val proxyEnabled: Boolean = false,
     val proxyType: ProxyType = ProxyType.HTTP,
     val proxyHost: String = "",
-    val proxyPort: Int = 1080
+    val proxyPort: Int = 1080,
+    val dnsProvider: DnsProvider = DnsProvider.SYSTEM
 )
 
 fun VeloSettings.buildProxyUriOrNull(): String? {
@@ -92,10 +144,14 @@ class VeloPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
         val DEFAULT_SEGMENTS = intPreferencesKey("default_segments")
         val MAX_CONCURRENT = intPreferencesKey("max_concurrent")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val SPEED_LIMIT_KBPS = intPreferencesKey("speed_limit_kbps")
+        val SLOW_LANE_ENABLED = booleanPreferencesKey("slow_lane_enabled")
+        val SLOW_LANE_KBPS = intPreferencesKey("slow_lane_kbps")
+        val KEEP_CPU_AWAKE = booleanPreferencesKey("keep_cpu_awake")
         val CLIPBOARD_MONITOR = booleanPreferencesKey("clipboard_monitor")
         val AUTO_CATEGORIZE = booleanPreferencesKey("auto_categorize")
         val DOWNLOAD_FOLDER = stringPreferencesKey("download_folder")
@@ -112,6 +168,7 @@ class VeloPreferences(private val context: Context) {
         val PROXY_TYPE = stringPreferencesKey("proxy_type")
         val PROXY_HOST = stringPreferencesKey("proxy_host")
         val PROXY_PORT = intPreferencesKey("proxy_port")
+        val DNS_PROVIDER = stringPreferencesKey("dns_provider")
     }
 
     val settingsFlow: Flow<VeloSettings> = context.dataStore.data.map { prefs ->
@@ -121,10 +178,14 @@ class VeloPreferences(private val context: Context) {
             } ?: ThemeMode.SYSTEM,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             amoledBlack = prefs[Keys.AMOLED_BLACK] ?: false,
+            accentPalette = AccentPalette.fromIdOrName(prefs[Keys.ACCENT_PALETTE]),
             defaultSegmentCount = (prefs[Keys.DEFAULT_SEGMENTS] ?: 8).coerceIn(1, 16),
             maxConcurrentDownloads = (prefs[Keys.MAX_CONCURRENT] ?: 3).coerceIn(1, 6),
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             speedLimitKbps = (prefs[Keys.SPEED_LIMIT_KBPS] ?: 0).coerceAtLeast(0),
+            slowLaneEnabled = prefs[Keys.SLOW_LANE_ENABLED] ?: false,
+            slowLaneKbps = (prefs[Keys.SLOW_LANE_KBPS] ?: 512).coerceIn(64, 10240),
+            keepCpuAwake = prefs[Keys.KEEP_CPU_AWAKE] ?: true,
             clipboardMonitorEnabled = prefs[Keys.CLIPBOARD_MONITOR] ?: true,
             autoCategorize = prefs[Keys.AUTO_CATEGORIZE] ?: true,
             defaultDownloadFolder = prefs[Keys.DOWNLOAD_FOLDER]?.ifBlank { "Velo" } ?: "Velo",
@@ -142,7 +203,8 @@ class VeloPreferences(private val context: Context) {
                 runCatching { ProxyType.valueOf(it) }.getOrNull()
             } ?: ProxyType.HTTP,
             proxyHost = prefs[Keys.PROXY_HOST].orEmpty(),
-            proxyPort = (prefs[Keys.PROXY_PORT] ?: 1080).coerceIn(1, 65535)
+            proxyPort = (prefs[Keys.PROXY_PORT] ?: 1080).coerceIn(1, 65535),
+            dnsProvider = DnsProvider.fromIdOrName(prefs[Keys.DNS_PROVIDER])
         )
     }
 
@@ -156,6 +218,10 @@ class VeloPreferences(private val context: Context) {
 
     suspend fun setAmoledBlack(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
+    }
+
+    suspend fun setAccentPalette(palette: AccentPalette) {
+        context.dataStore.edit { it[Keys.ACCENT_PALETTE] = palette.id }
     }
 
     suspend fun setDefaultSegmentCount(count: Int) {
@@ -174,12 +240,27 @@ class VeloPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.SPEED_LIMIT_KBPS] = kbps.coerceAtLeast(0) }
     }
 
+    suspend fun setSlowLaneEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SLOW_LANE_ENABLED] = enabled }
+    }
+
+    suspend fun setSlowLaneKbps(kbps: Int) {
+        context.dataStore.edit { it[Keys.SLOW_LANE_KBPS] = kbps.coerceIn(64, 10240) }
+    }
+
+    suspend fun setKeepCpuAwake(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.KEEP_CPU_AWAKE] = enabled }
+    }
+
     suspend fun resetDownloadEngineDefaults() {
         context.dataStore.edit { prefs ->
             prefs[Keys.DEFAULT_SEGMENTS] = 8
             prefs[Keys.MAX_CONCURRENT] = 3
             prefs[Keys.WIFI_ONLY] = false
             prefs[Keys.SPEED_LIMIT_KBPS] = 0
+            prefs[Keys.SLOW_LANE_ENABLED] = false
+            prefs[Keys.SLOW_LANE_KBPS] = 512
+            prefs[Keys.KEEP_CPU_AWAKE] = true
         }
     }
 
@@ -250,5 +331,9 @@ class VeloPreferences(private val context: Context) {
             prefs[Keys.PROXY_HOST] = host.trim()
             prefs[Keys.PROXY_PORT] = port.coerceIn(1, 65535)
         }
+    }
+
+    suspend fun setDnsProvider(provider: DnsProvider) {
+        context.dataStore.edit { it[Keys.DNS_PROVIDER] = provider.id }
     }
 }

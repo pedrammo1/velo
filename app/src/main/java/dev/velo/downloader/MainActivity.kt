@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.velo.downloader.data.prefs.VeloSettings
+import dev.velo.downloader.service.DownloadForegroundService
 import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.downloads.DownloadsViewModel
 import dev.velo.downloader.ui.navigation.VeloRootScreen
@@ -31,6 +32,7 @@ import dev.velo.downloader.ui.theme.VeloTheme
 
 class MainActivity : ComponentActivity() {
     private var incomingUrlState by mutableStateOf<String?>(null)
+    private var openCompletedDownloadId by mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,11 +76,14 @@ class MainActivity : ComponentActivity() {
             VeloTheme(
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColor,
-                amoledBlack = settings.amoledBlack
+                amoledBlack = settings.amoledBlack,
+                accentPalette = settings.accentPalette
             ) {
                 VeloRootScreen(
                     sharedIncomingUrl = incomingUrlState,
                     onConsumedIncomingUrl = { incomingUrlState = null },
+                    pendingOpenDownloadId = openCompletedDownloadId,
+                    onConsumedOpenDownloadId = { openCompletedDownloadId = null },
                     downloadsViewModel = downloadsViewModel
                 )
             }
@@ -93,6 +98,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        val openId = intent.getLongExtra(DownloadForegroundService.EXTRA_OPEN_DOWNLOAD_ID, -1L)
+        if (openId > 0L) {
+            openCompletedDownloadId = openId
+        }
         val extracted = when (intent.action) {
             Intent.ACTION_SEND -> Formatters.extractFirstHttpUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
             Intent.ACTION_VIEW -> Formatters.extractFirstHttpUrl(intent.dataString)

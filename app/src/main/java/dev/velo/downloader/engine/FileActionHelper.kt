@@ -420,4 +420,25 @@ object FileActionHelper {
             )
         }.getOrNull()
     }
+
+    suspend fun computeChecksumsForFile(file: File): FileChecksums? = withContext(Dispatchers.IO) {
+        if (!file.exists()) return@withContext null
+        runCatching {
+            val md5Digest = MessageDigest.getInstance("MD5")
+            val shaDigest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024)
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    md5Digest.update(buffer, 0, read)
+                    shaDigest.update(buffer, 0, read)
+                }
+            }
+            FileChecksums(
+                md5 = md5Digest.digest().joinToString("") { "%02x".format(it) },
+                sha256 = shaDigest.digest().joinToString("") { "%02x".format(it) }
+            )
+        }.getOrNull()
+    }
 }

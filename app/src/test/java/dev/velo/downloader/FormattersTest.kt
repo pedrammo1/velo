@@ -1,5 +1,7 @@
 package dev.velo.downloader
 
+import dev.velo.downloader.data.prefs.AccentPalette
+import dev.velo.downloader.data.prefs.DnsProvider
 import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.VeloSettings
@@ -88,5 +90,14 @@ class FormattersTest {
             "Inception 2010 720p WEB DL",
             MediaSnifferExtension.buildCleanDisplayTitle("Inception.2010.720p.WEB-DL.mp4")
         )
+    }
+
+    @Test
+    fun accentPaletteAndDnsProviderRoundTrip() {
+        assertEquals(AccentPalette.COBALT, AccentPalette.fromId(null))
+        assertEquals(AccentPalette.AMETHYST, AccentPalette.fromId("amethyst"))
+        assertEquals(DnsProvider.SYSTEM, DnsProvider.fromId(null))
+        assertEquals("https://dns.adguard-dns.com/dns-query", DnsProvider.ADGUARD.dohUrl)
+        assertEquals("https://cloudflare-dns.com/dns-query", DnsProvider.fromId("cloudflare").dohUrl)
     }
 }

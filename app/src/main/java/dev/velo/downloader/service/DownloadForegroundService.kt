@@ -1,5 +1,6 @@
 package dev.velo.downloader.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -15,9 +17,9 @@ import androidx.lifecycle.lifecycleScope
 import dev.velo.downloader.MainActivity
 import dev.velo.downloader.R
 import dev.velo.downloader.VeloApp
-import dev.velo.downloader.data.db.DownloadStatus
 import dev.velo.downloader.ui.common.Formatters
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class DownloadForegroundService : LifecycleService() {
@@ -26,7 +28,9 @@ class DownloadForegroundService : LifecycleService() {
         const val CHANNEL_ID = "velo_downloads"
         const val COMPLETED_CHANNEL_ID = "velo_completed"
         const val NOTIFICATION_ID = 4096
+        const val EXTRA_OPEN_DOWNLOAD_ID = "dev.velo.downloader.EXTRA_OPEN_DOWNLOAD_ID"
         private const val ACTION_PAUSE_ALL = "dev.velo.downloader.ACTION_PAUSE_ALL"
+        private const val WAKELOCK_TAG = "Velo:DownloadWakeLock"
 
         fun start(context: Context) {
             val intent = Intent(context, DownloadForegroundService::class.java)
@@ -54,7 +58,10 @@ class DownloadForegroundService : LifecycleService() {
                 val openIntent = PendingIntent.getActivity(
                     context,
                     downloadId.toInt(),
-                    Intent(context, MainActivity::class.java),
+                    Intent(context, MainActivity::class.java).apply {
+                        putExtra(EXTRA_OPEN_DOWNLOAD_ID, downloadId)
+                        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val sizeLabel = if (totalBytes > 0L) Formatters.formatBytes(totalBytes) else "Completed"
@@ -64,6 +71,7 @@ class DownloadForegroundService : LifecycleService() {
                     .setContentText("Download complete • $sizeLabel")
                     .setAutoCancel(true)
                     .setContentIntent(openIntent)
+                    .addAction(android.R.drawable.ic_menu_view, "Open", openIntent)
                     .build()
                 nm.notify(5000 + (downloadId.toInt() and 0x0FFF), notification)
             }
@@ -72,6 +80,27 @@ class DownloadForegroundService : LifecycleService() {
 
     private val notificationManager by lazy {
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    }
+
+    private val wakeLock: PowerManager.WakeLock? by lazy {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG)?.apply {
+                setReferenceCounted(false)
+            }
+        }.getOrNull()
+    }
+
+    @SuppressLint("WakelockTimeout")
+    private fun updateWakeLock(shouldHold: Boolean) {
+        runCatching {
+            val lock = wakeLock ?: return
+            if (shouldHold) {
+                if (!lock.isHeld) lock.acquire()
+            } else {
+                if (lock.isHeld) lock.release()
+            }
+        }
     }
 
     override fun onCreate() {
@@ -90,12 +119,19 @@ class DownloadForegroundService : LifecycleService() {
 
         val app = application as VeloApp
         lifecycleScope.launch {
-            app.repository.downloadsFlow.collectLatest { items ->
+            combine(
+                app.repository.downloadsFlow,
+                app.repository.settingsFlow
+            ) { items, settings ->
+                items to settings.keepCpuAwake
+            }.collectLatest { (items, keepAwake) ->
                 val active = items.map { it.download }.filter { it.isActive }
                 if (active.isEmpty()) {
+                    updateWakeLock(false)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
+                    updateWakeLock(keepAwake)
                     val totalSpeed = active.sumOf { it.speedBytesPerSec }
                     val knownTotals = active.filter { it.totalBytes > 0L }
                     val progress = if (knownTotals.isNotEmpty()) {
@@ -125,6 +161,11 @@ class DownloadForegroundService : LifecycleService() {
             (application as VeloApp).coordinator.pauseAll()
         }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        updateWakeLock(false)
+        super.onDestroy()
     }
 
     private fun buildNotification(
