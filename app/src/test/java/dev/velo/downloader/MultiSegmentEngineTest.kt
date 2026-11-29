@@ -8,8 +8,10 @@ import dev.velo.downloader.engine.RangeNotHonoredException
 import dev.velo.downloader.engine.RangeValidationException
 import dev.velo.downloader.engine.SpeedLimiter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -26,6 +28,7 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class MultiSegmentEngineTest {
 
@@ -429,8 +432,8 @@ class MultiSegmentEngineTest {
     }
 
     @Test
-    fun pauseDuringSpeedThrottlingNeverOvercountsBytesAndResumesByteExact() = runTest {
-        val payload = ByteArray(384_000) { ((it + 1) * 3 % 251).toByte() }
+    fun pauseDuringSpeedThrottlingNeverOvercountsBytesAndResumesByteExact() = runBlocking {
+        val payload = ByteArray(768_000) { ((it + 1) * 3 % 251).toByte() }
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -463,22 +466,22 @@ class MultiSegmentEngineTest {
                 isCompleted = false
             )
             val partFile = File.createTempFile("velo_throttle_", ".part").apply { deleteOnExit() }
-            var savedSnap: dev.velo.downloader.engine.SegmentSnapshot? = null
+            val savedSnap = AtomicReference<dev.velo.downloader.engine.SegmentSnapshot?>(null)
 
-            val job = async {
+            val job = async(Dispatchers.IO) {
                 engine.download(
                     url = server.url("/throttled.bin").toString(),
                     partFile = partFile,
                     totalBytes = payload.size.toLong(),
                     segments = listOf(seg)
                 ) { progress ->
-                    savedSnap = progress.segments.firstOrNull()
+                    savedSnap.set(progress.segments.firstOrNull())
                 }
             }
 
             var waited = 0
-            while ((savedSnap?.downloadedBytes ?: 0L) <= 0L && waited < 25) {
-                Thread.sleep(100L)
+            while ((savedSnap.get()?.downloadedBytes ?: 0L) <= 0L && waited < 40) {
+                delay(100L)
                 waited++
             }
             job.cancel()
@@ -488,8 +491,8 @@ class MultiSegmentEngineTest {
                 // expected on pause
             }
 
-            val pausedBytes = (savedSnap?.downloadedBytes ?: 0L).toInt()
-            assertTrue("Expected non-zero partial bytes before pause", pausedBytes in 1 until payload.size)
+            val pausedBytes = (savedSnap.get()?.downloadedBytes ?: 0L).toInt()
+            assertTrue("Expected non-zero partial bytes before pause (got $pausedBytes)", pausedBytes in 1 until payload.size)
 
             val diskBytes = partFile.readBytes()
             val expectedPrefix = payload.copyOfRange(0, pausedBytes)
