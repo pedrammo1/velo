@@ -16,13 +16,20 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.velo.downloader.engine.FileCategoryResolver
 import java.io.ByteArrayInputStream
+import java.util.Locale
 
+const val PRIVATE_WEBVIEW_PROFILE = "velo_private"
 const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+private val BLOCKED_EXTERNAL_SCHEMES = setOf("file", "content", "javascript", "data", "blob")
+private val ALLOWED_EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "geo", "market", "tg", "whatsapp")
 
 data class BrowserContextMenuTarget(
     val linkUrl: String? = null,
@@ -76,9 +83,19 @@ fun createConfiguredWebView(
                 cacheMode = WebSettings.LOAD_NO_CACHE
             }
         }
+        if (tab.isPrivate && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            runCatching {
+                WebViewCompat.setProfile(this, PRIVATE_WEBVIEW_PROFILE)
+            }
+        }
         applyWebViewDarkMode(this, darkMode)
         runCatching {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, !tab.isPrivate)
+            val cm = if (tab.isPrivate && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                ProfileStore.getInstance().getProfile(PRIVATE_WEBVIEW_PROFILE)?.cookieManager
+            } else {
+                CookieManager.getInstance()
+            }
+            cm?.setAcceptThirdPartyCookies(this, !tab.isPrivate)
         }
 
         isLongClickable = true
@@ -216,15 +233,49 @@ fun createConfiguredWebView(
                     return false
                 }
 
-                // Safely handle intent://, mailto:, tel:, tg:, whatsapp:, etc. without ERR_UNKNOWN_URL_SCHEME
+                // Require explicit user gesture and sanitize external app intents
+                if (request.hasGesture() == false) {
+                    return true
+                }
+                val scheme = request.url?.scheme?.lowercase(Locale.US).orEmpty()
+                if (scheme in BLOCKED_EXTERNAL_SCHEMES) {
+                    return true
+                }
+
                 runCatching {
-                    val intent = if (targetUrl.startsWith("intent://", ignoreCase = true)) {
-                        Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME)
-                    } else {
-                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))
+                    if (scheme == "intent") {
+                        val parsed = Intent.parseUri(targetUrl, Intent.URI_INTENT_SCHEME).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                            component = null
+                            selector = null
+                        }
+                        val dataScheme = parsed.data?.scheme?.lowercase(Locale.US)
+                        if (dataScheme != null && dataScheme in BLOCKED_EXTERNAL_SCHEMES) {
+                            return true
+                        }
+                        val launched = runCatching {
+                            parsed.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(parsed)
+                            true
+                        }.getOrDefault(false)
+
+                        if (!launched) {
+                            val fallbackUrl = parsed.getStringExtra("browser_fallback_url")
+                            if (!fallbackUrl.isNullOrBlank() &&
+                                (fallbackUrl.startsWith("http://", ignoreCase = true) ||
+                                    fallbackUrl.startsWith("https://", ignoreCase = true)) &&
+                                !viewModel.shouldBlockRequest(fallbackUrl, pageUrl)
+                            ) {
+                                view?.loadUrl(fallbackUrl)
+                            }
+                        }
+                    } else if (scheme in ALLOWED_EXTERNAL_SCHEMES) {
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl)).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
                     }
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
                 }
                 return true
             }
@@ -255,7 +306,7 @@ fun createConfiguredWebView(
 
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             val fileName = FileCategoryResolver.resolveFileName(url, contentDisposition, mimeType)
-            val cookies = viewModel.getCookiesForUrl(url)
+            val cookies = viewModel.getCookiesForUrl(url, isPrivate = tab.isPrivate)
             val pageUrl = viewModel.uiState.value.tabs
                 .firstOrNull { it.id == tab.id }?.url.orEmpty()
             onSendToDownloader(url, fileName, pageUrl, userAgent ?: "", cookies)

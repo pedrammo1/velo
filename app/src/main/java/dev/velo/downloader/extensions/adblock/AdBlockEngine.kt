@@ -7,6 +7,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 data class ParsedFilterList(
     val blockedHosts: Set<String> = emptySet(),
+    val thirdPartyBlockedHosts: Set<String> = emptySet(),
+    val domainScopedBlockedHosts: Map<String, Set<String>> = emptyMap(),
     val exceptionHosts: Set<String> = emptySet(),
     val genericCosmeticSelectors: Set<String> = emptySet(),
     val domainCosmeticSelectors: Map<String, Set<String>> = emptyMap()
@@ -17,6 +19,8 @@ data class ParsedFilterList(
  */
 class AdBlockEngine {
     private val blockedHostsRef = AtomicReference(DEFAULT_BLOCKED_HOSTS)
+    private val thirdPartyBlockedHostsRef = AtomicReference(emptySet<String>())
+    private val domainScopedBlockedHostsRef = AtomicReference(emptyMap<String, Set<String>>())
     private val exceptionHostsRef = AtomicReference(emptySet<String>())
     private val genericCosmeticRef = AtomicReference<Set<String>>(DEFAULT_GENERIC_COSMETIC_SELECTORS)
     private val domainCosmeticRef = AtomicReference(emptyMap<String, Set<String>>())
@@ -28,6 +32,8 @@ class AdBlockEngine {
 
     val ruleCount: Int
         get() = blockedHostsRef.get().size +
+            thirdPartyBlockedHostsRef.get().size +
+            domainScopedBlockedHostsRef.get().values.sumOf { it.size } +
             URL_PATTERN_TOKENS.size +
             genericCosmeticRef.get().size +
             domainCosmeticRef.get().values.sumOf { it.size }
@@ -48,6 +54,8 @@ class AdBlockEngine {
                 DEFAULT_BLOCKED_HOSTS
             }
         )
+        thirdPartyBlockedHostsRef.set(parsed.thirdPartyBlockedHosts)
+        domainScopedBlockedHostsRef.set(parsed.domainScopedBlockedHosts)
         exceptionHostsRef.set(parsed.exceptionHosts)
         genericCosmeticRef.set(
             (DEFAULT_GENERIC_COSMETIC_SELECTORS + parsed.genericCosmeticSelectors)
@@ -90,6 +98,28 @@ class AdBlockEngine {
             requestHost != normalizedPageHost &&
             !requestHost.endsWith(".$normalizedPageHost")
 
+        if (isThirdParty && matchesHostOrParent(requestHost, thirdPartyBlockedHostsRef.get())) {
+            blockedCounter.incrementAndGet()
+            return true
+        }
+
+        if (normalizedPageHost.isNotEmpty()) {
+            val scopedMap = domainScopedBlockedHostsRef.get()
+            if (scopedMap.isNotEmpty()) {
+                var cursor = normalizedPageHost
+                while (cursor.isNotEmpty()) {
+                    val scopedTargets = scopedMap[cursor]
+                    if (scopedTargets != null && matchesHostOrParent(requestHost, scopedTargets)) {
+                        blockedCounter.incrementAndGet()
+                        return true
+                    }
+                    val dot = cursor.indexOf('.')
+                    if (dot <= 0 || dot >= cursor.length - 1) break
+                    cursor = cursor.substring(dot + 1)
+                }
+            }
+        }
+
         if (isThirdParty && URL_PATTERN_TOKENS.any { lowerUrl.contains(it) }) {
             blockedCounter.incrementAndGet()
             return true
@@ -117,26 +147,35 @@ class AdBlockEngine {
         }
 
         if (selectors.isEmpty()) return null
-        val cssRule = selectors.joinToString(",") +
-            "{display:none!important;height:0!important;min-height:0!important;overflow:hidden!important;}"
-        val escapedCss = cssRule
-            .replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\n", "")
-            .replace("\r", "")
+        val encodedArray = selectors.joinToString(",") { sel ->
+            val escaped = sel
+                .replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\n", "")
+                .replace("\r", "")
+            "'$escaped'"
+        }
 
         return """
             (function(){
               try{
                 var id='velo-adguard-cosmetic';
-                var css='$escapedCss';
                 var el=document.getElementById(id);
                 if(!el){
                   el=document.createElement('style');
                   el.id=id;
                   (document.head||document.documentElement).appendChild(el);
                 }
-                if(el.textContent!==css){el.textContent=css;}
+                var sheet=el.sheet;
+                if(!sheet) return;
+                if(el.getAttribute('data-velo-applied')==='1') return;
+                var selectors=[$encodedArray];
+                for(var i=0;i<selectors.length;i++){
+                  try{
+                    sheet.insertRule(selectors[i]+'{display:none!important;height:0!important;min-height:0!important;overflow:hidden!important;}',sheet.cssRules.length);
+                  }catch(_){}
+                }
+                el.setAttribute('data-velo-applied','1');
               }catch(e){}
             })();
         """.trimIndent()
@@ -169,6 +208,8 @@ class AdBlockEngine {
 
         fun parseFilterList(rawText: String): ParsedFilterList {
             val blocked = HashSet<String>(16384)
+            val thirdPartyBlocked = HashSet<String>(4096)
+            val domainScopedBlocked = HashMap<String, MutableSet<String>>()
             val exceptions = HashSet<String>(512)
             val genericCosmetic = LinkedHashSet<String>()
             val domainCosmetic = HashMap<String, MutableSet<String>>()
@@ -225,11 +266,75 @@ class AdBlockEngine {
                     return@forEach
                 }
 
-                // AdGuard / Adblock network domain syntax: ||example.com^
+                // AdGuard / Adblock network domain syntax: ||example.com^ or ||example.com^$third-party,domain=...
                 if (line.startsWith("||") && line.contains("^")) {
-                    val domain = line.substring(2).substringBefore("^").substringBefore("$")
-                    if (isValidDomain(domain)) {
-                        blocked.add(normalizeHost(domain))
+                    val body = line.substring(2)
+                    val patternPart = body.substringBefore("$")
+                    // Ignore path-specific rules rather than blocking entire origin
+                    val afterCaret = patternPart.substringAfter("^", "")
+                    if (afterCaret.contains('/') && afterCaret.length > 1) {
+                        return@forEach
+                    }
+                    val domain = patternPart.substringBefore("^")
+                    if (!isValidDomain(domain)) return@forEach
+                    val normalizedTarget = normalizeHost(domain)
+
+                    val modifiersRaw = if (body.contains("$")) body.substringAfter("$") else ""
+                    if (modifiersRaw.isEmpty()) {
+                        blocked.add(normalizedTarget)
+                        return@forEach
+                    }
+
+                    var hasThirdParty = false
+                    var unsupported = false
+                    val scopedPages = mutableListOf<String>()
+
+                    modifiersRaw.split(',').forEach { mod ->
+                        val lowerMod = mod.trim().lowercase(Locale.US)
+                        when {
+                            lowerMod.isEmpty() || lowerMod == "important" || lowerMod == "all" -> Unit
+                            lowerMod == "third-party" || lowerMod == "3p" -> hasThirdParty = true
+                            lowerMod.startsWith("domain=") -> {
+                                val list = lowerMod.removePrefix("domain=")
+                                if (list.contains('~')) {
+                                    unsupported = true
+                                } else {
+                                    list.split('|').forEach { d ->
+                                        val norm = normalizeHost(d)
+                                        if (isValidDomain(norm)) scopedPages.add(norm)
+                                    }
+                                }
+                            }
+                            lowerMod.startsWith("~") ||
+                                lowerMod.startsWith("csp=") ||
+                                lowerMod.startsWith("redirect") ||
+                                lowerMod.startsWith("removeparam") ||
+                                lowerMod.startsWith("rewrite") ||
+                                lowerMod == "badfilter" ||
+                                lowerMod == "popup" -> {
+                                unsupported = true
+                            }
+                            else -> {
+                                // Resource-type modifier like $script/$image/$xhr: keep safe scoping if paired with domain/3p, else skip
+                                if (scopedPages.isEmpty() && !hasThirdParty) {
+                                    unsupported = true
+                                }
+                            }
+                        }
+                    }
+
+                    if (unsupported) return@forEach
+
+                    if (scopedPages.isNotEmpty()) {
+                        scopedPages.forEach { pageHost ->
+                            if (domainScopedBlocked.containsKey(pageHost) || domainScopedBlocked.size < MAX_DOMAIN_COSMETIC_DOMAINS) {
+                                domainScopedBlocked.getOrPut(pageHost) { HashSet() }.add(normalizedTarget)
+                            }
+                        }
+                    } else if (hasThirdParty) {
+                        thirdPartyBlocked.add(normalizedTarget)
+                    } else {
+                        blocked.add(normalizedTarget)
                     }
                     return@forEach
                 }
@@ -246,6 +351,8 @@ class AdBlockEngine {
 
             return ParsedFilterList(
                 blockedHosts = blocked,
+                thirdPartyBlockedHosts = thirdPartyBlocked,
+                domainScopedBlockedHosts = domainScopedBlocked,
                 exceptionHosts = exceptions,
                 genericCosmeticSelectors = genericCosmetic,
                 domainCosmeticSelectors = domainCosmetic

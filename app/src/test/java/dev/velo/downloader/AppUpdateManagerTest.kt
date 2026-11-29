@@ -1,11 +1,20 @@
 package dev.velo.downloader
 
+import android.content.ContextWrapper
+import dev.velo.downloader.engine.AppReleaseInfo
 import dev.velo.downloader.engine.AppUpdateManager
 import dev.velo.downloader.engine.ReleaseAssetInfo
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
 
 class AppUpdateManagerTest {
 
@@ -38,5 +47,60 @@ class AppUpdateManagerTest {
             "Velo-v2.2.0-universal-release.apk",
             AppUpdateManager.selectBestApkAsset(assets, arrayOf("x86_64"))?.name
         )
+    }
+
+    @Test
+    fun verifiesApkSha256DigestOnDownloadAndRejectsMismatch() = runTest {
+        val apkPayload = "velo-fake-apk-binary-payload-v3.1.0".toByteArray()
+        val expectedSha256 = MessageDigest.getInstance("SHA-256")
+            .digest(apkPayload)
+            .joinToString("") { "%02x".format(it) }
+
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(apkPayload)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write("tampered-bytes".toByteArray())))
+        server.start()
+
+        val tempCache = createTempDir("velo_upd_cache_")
+        val testContext = object : ContextWrapper(null) {
+            override fun getCacheDir(): File = tempCache
+        }
+
+        try {
+            val validRelease = AppReleaseInfo(
+                tagName = "v3.1.0",
+                versionName = "3.1.0",
+                releaseNotes = "",
+                apkAsset = ReleaseAssetInfo(
+                    name = "Velo-v3.1.0-arm64-v8a-release.apk",
+                    downloadUrl = server.url("/valid.apk").toString(),
+                    sizeBytes = apkPayload.size.toLong(),
+                    sha256Digest = expectedSha256
+                )
+            )
+            val downloaded = AppUpdateManager.downloadUpdateApk(
+                context = testContext,
+                client = OkHttpClient(),
+                release = validRelease
+            ) { _, _ -> }.getOrThrow()
+            assertTrue(downloaded.exists())
+            assertEquals(apkPayload.size.toLong(), downloaded.length())
+
+            val badRelease = validRelease.copy(
+                apkAsset = validRelease.apkAsset.copy(
+                    downloadUrl = server.url("/tampered.apk").toString()
+                )
+            )
+            val tamperedResult = AppUpdateManager.downloadUpdateApk(
+                context = testContext,
+                client = OkHttpClient(),
+                release = badRelease
+            ) { _, _ -> }
+            assertTrue(tamperedResult.isFailure)
+            assertTrue(tamperedResult.exceptionOrNull() is SecurityException)
+        } finally {
+            server.shutdown()
+            tempCache.deleteRecursively()
+        }
     }
 }

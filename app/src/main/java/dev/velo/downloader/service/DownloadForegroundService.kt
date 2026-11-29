@@ -34,7 +34,9 @@ class DownloadForegroundService : LifecycleService() {
 
         fun start(context: Context) {
             val intent = Intent(context, DownloadForegroundService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }
         }
 
         fun notifyCompleted(
@@ -107,14 +109,20 @@ class DownloadForegroundService : LifecycleService() {
         super.onCreate()
         ensureChannel()
         val initial = buildNotification(activeCount = 1, totalSpeed = 0L, overallProgress = -1, title = "Starting Velo Engine...")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                initial,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initial)
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    initial,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, initial)
+            }
+        }.isSuccess
+        if (!started) {
+            stopSelf()
+            return
         }
 
         val app = application as VeloApp
@@ -161,6 +169,18 @@ class DownloadForegroundService : LifecycleService() {
             (application as VeloApp).coordinator.pauseAll()
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int) {
+        updateWakeLock(false)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        updateWakeLock(false)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     override fun onDestroy() {

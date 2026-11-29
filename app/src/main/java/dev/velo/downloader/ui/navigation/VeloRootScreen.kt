@@ -274,6 +274,7 @@ fun VeloRootScreen(
                     onBrowserForceDarkChange = settingsViewModel::setBrowserForceDark,
                     onProxyConfigChange = settingsViewModel::setProxyConfig,
                     onDnsProviderChange = settingsViewModel::setDnsProvider,
+                    onStrictDohChange = settingsViewModel::setStrictDoh,
                     onCheckForUpdates = { settingsViewModel.checkAndInstallUpdate(context) },
                     onInstallDownloadedUpdate = { settingsViewModel.triggerPendingInstall(context) }
                 )

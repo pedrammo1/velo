@@ -47,6 +47,7 @@ class AdBlockEngineTest {
             "! Comment line",
             "# Another comment",
             "||ads.tracker.example^\$third-party",
+            "||local.promo.test^\$domain=news.example.com",
             "@@||trusted.tracker.example^",
             "##.sponsored-feed-card",
             "news.example.com##.sticky-promo-banner",
@@ -55,7 +56,9 @@ class AdBlockEngineTest {
         ).joinToString("\n")
 
         val parsed = AdBlockEngine.parseFilterList(sample)
-        assertTrue("ads.tracker.example" in parsed.blockedHosts)
+        assertTrue("ads.tracker.example" in parsed.thirdPartyBlockedHosts)
+        assertTrue("ads.tracker.example" !in parsed.blockedHosts)
+        assertTrue("local.promo.test" in parsed.domainScopedBlockedHosts["news.example.com"].orEmpty())
         assertTrue("banner.adnetwork.test" in parsed.blockedHosts)
         assertFalse("localhost" in parsed.blockedHosts)
         assertTrue("trusted.tracker.example" in parsed.exceptionHosts)
@@ -65,11 +68,18 @@ class AdBlockEngineTest {
         val engine = AdBlockEngine()
         engine.applyParsedRules(parsed)
         assertFalse(engine.shouldBlock("https://trusted.tracker.example/ping", "news.example.com"))
+        // $third-party only blocks cross-site requests, not first-party
+        assertTrue(engine.shouldBlock("https://ads.tracker.example/pixel.js", "news.example.com"))
+        assertFalse(engine.shouldBlock("https://ads.tracker.example/app.js", "ads.tracker.example"))
+        // $domain=news.example.com only blocks on news.example.com, not elsewhere
+        assertTrue(engine.shouldBlock("https://local.promo.test/ad.js", "news.example.com"))
+        assertFalse(engine.shouldBlock("https://local.promo.test/ad.js", "other.example.org"))
 
         val script = engine.buildCosmeticInjectionScript("news.example.com")
         assertNotNull(script)
         assertTrue(script!!.contains(".sticky-promo-banner"))
         assertTrue(script.contains(".sponsored-feed-card"))
+        assertTrue(script.contains("insertRule"))
     }
 
     @Test

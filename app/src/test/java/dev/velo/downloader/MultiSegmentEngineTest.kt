@@ -1,10 +1,18 @@
 package dev.velo.downloader
 
 import dev.velo.downloader.data.db.FileCategory
+import dev.velo.downloader.data.db.SegmentEntity
 import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.MultiSegmentDownloadEngine
+import dev.velo.downloader.engine.RangeNotHonoredException
+import dev.velo.downloader.engine.RangeValidationException
+import dev.velo.downloader.engine.SpeedLimiter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -13,8 +21,10 @@ import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
 class MultiSegmentEngineTest {
@@ -227,6 +237,251 @@ class MultiSegmentEngineTest {
             assertEquals(payload.size.toLong(), lastBytes)
             assertTrue(observedLanes)
             assertArrayEquals(payload, tempFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun multiSegmentFallsBackCleanlyWhenServerIgnoresRangeWith200() = runTest {
+        val payload = ByteArray(1_400_000) { ((it * 13) % 241).toByte() }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setResponseCode(200)
+                    .addHeader("Content-Length", payload.size.toString())
+                    .setBody(Buffer().write(payload))
+            }
+        }
+        server.start()
+
+        try {
+            val client = OkHttpClient.Builder().protocols(listOf(Protocol.HTTP_1_1)).build()
+            val engine = MultiSegmentDownloadEngine(client)
+            val url = server.url("/no-range.bin").toString()
+            val segments = engine.calculateSegments(30L, payload.size.toLong(), 4, supportsRange = true)
+            assertEquals(4, segments.size)
+
+            val strictFile = File.createTempFile("velo_strict200_", ".part").apply { deleteOnExit() }
+            try {
+                engine.download(
+                    url = url,
+                    partFile = strictFile,
+                    totalBytes = payload.size.toLong(),
+                    segments = segments,
+                    allowSingleStreamFallback = false
+                ) {}
+                fail("Expected RangeNotHonoredException when server ignores Range with 200")
+            } catch (_: RangeNotHonoredException) {
+                // expected
+            }
+
+            val fallbackFile = File.createTempFile("velo_fallback200_", ".part").apply { deleteOnExit() }
+            var reported = 0L
+            engine.download(
+                url = url,
+                partFile = fallbackFile,
+                totalBytes = payload.size.toLong(),
+                segments = segments,
+                allowSingleStreamFallback = true
+            ) { progress ->
+                reported = progress.downloadedBytes
+            }
+
+            assertEquals(payload.size.toLong(), reported)
+            assertArrayEquals(payload, fallbackFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun mismatchedContentRangeStartFailsInsteadOfCorrupting() = runTest {
+        val payload = ByteArray(1_200_000) { (it % 199).toByte() }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val slice = payload.copyOfRange(0, 100_000)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .addHeader("Content-Range", "bytes 999999-${999999 + slice.size - 1}/${payload.size}")
+                    .addHeader("Content-Length", slice.size.toString())
+                    .setBody(Buffer().write(slice))
+            }
+        }
+        server.start()
+
+        try {
+            val engine = MultiSegmentDownloadEngine(OkHttpClient())
+            val seg = SegmentEntity(31L, 0, 0L, payload.size - 1L, 0L, false)
+            val partFile = File.createTempFile("velo_badrange_", ".part").apply { deleteOnExit() }
+            try {
+                engine.download(
+                    url = server.url("/bad-range.bin").toString(),
+                    partFile = partFile,
+                    totalBytes = payload.size.toLong(),
+                    segments = listOf(seg)
+                ) {}
+                fail("Expected RangeValidationException for mismatched Content-Range")
+            } catch (_: RangeValidationException) {
+                // expected
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun short206ChunkedResponsesCompleteByteExact() = runTest {
+        val payload = ByteArray(260_000) { ((it * 5) % 233).toByte() }
+        val maxChunkPer206 = 65_536
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val spec = request.getHeader("Range")!!.removePrefix("bytes=").split("-")
+                val start = spec[0].toInt()
+                val reqEnd = spec[1].toInt()
+                val end = minOf(reqEnd, start + maxChunkPer206 - 1, payload.size - 1)
+                val slice = payload.copyOfRange(start, end + 1)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .addHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                    .addHeader("Content-Length", slice.size.toString())
+                    .setBody(Buffer().write(slice))
+            }
+        }
+        server.start()
+
+        try {
+            val engine = MultiSegmentDownloadEngine(OkHttpClient())
+            val seg = SegmentEntity(32L, 0, 0L, payload.size - 1L, 0L, false)
+            val partFile = File.createTempFile("velo_short206_", ".part").apply { deleteOnExit() }
+            var lastBytes = 0L
+            engine.download(
+                url = server.url("/short-chunk.bin").toString(),
+                partFile = partFile,
+                totalBytes = payload.size.toLong(),
+                segments = listOf(seg)
+            ) { progress ->
+                lastBytes = progress.downloadedBytes
+            }
+
+            assertEquals(payload.size.toLong(), lastBytes)
+            assertArrayEquals(payload, partFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun nonRetryable404FailsImmediatelyWithoutRetrying() = runTest {
+        val attempts = AtomicInteger(0)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                attempts.incrementAndGet()
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+
+        try {
+            val engine = MultiSegmentDownloadEngine(OkHttpClient())
+            val seg = SegmentEntity(33L, 0, 0L, 4095L, 0L, false)
+            val partFile = File.createTempFile("velo_404_", ".part").apply { deleteOnExit() }
+            try {
+                engine.download(
+                    url = server.url("/missing.bin").toString(),
+                    partFile = partFile,
+                    totalBytes = 4096L,
+                    segments = listOf(seg)
+                ) {}
+                fail("Expected HTTP 404 failure")
+            } catch (e: IOException) {
+                assertTrue(e.message?.contains("404") == true)
+            }
+            assertEquals(1, attempts.get())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun pauseDuringSpeedThrottlingNeverOvercountsBytesAndResumesByteExact() = runTest {
+        val payload = ByteArray(256_000) { ((it + 1) * 3 % 251).toByte() }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                if (range != null && range.startsWith("bytes=")) {
+                    val spec = range.removePrefix("bytes=").split("-")
+                    val start = spec[0].toInt()
+                    val end = spec[1].toIntOrNull() ?: (payload.size - 1)
+                    val slice = payload.copyOfRange(start, end + 1)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .addHeader("Content-Range", "bytes $start-$end/${payload.size}")
+                        .addHeader("Content-Length", slice.size.toString())
+                        .setBody(Buffer().write(slice))
+                }
+                return MockResponse().setResponseCode(200).setBody(Buffer().write(payload))
+            }
+        }
+        server.start()
+
+        try {
+            val limiter = SpeedLimiter(limitBytesPerSec = 96_000L)
+            val engine = MultiSegmentDownloadEngine(OkHttpClient(), limiter)
+            val seg = SegmentEntity(34L, 0, 0L, payload.size - 1L, 0L, false)
+            val partFile = File.createTempFile("velo_throttle_", ".part").apply { deleteOnExit() }
+            var savedSnap: dev.velo.downloader.engine.SegmentSnapshot? = null
+
+            val job = async {
+                engine.download(
+                    url = server.url("/throttled.bin").toString(),
+                    partFile = partFile,
+                    totalBytes = payload.size.toLong(),
+                    segments = listOf(seg)
+                ) { progress ->
+                    savedSnap = progress.segments.firstOrNull()
+                }
+            }
+
+            Thread.sleep(650L)
+            job.cancel()
+            try {
+                job.await()
+            } catch (_: CancellationException) {
+                // expected on pause
+            }
+
+            val pausedBytes = (savedSnap?.downloadedBytes ?: 0L).toInt()
+            assertTrue("Expected non-zero partial bytes before pause", pausedBytes in 1 until payload.size)
+
+            val diskBytes = partFile.readBytes()
+            val expectedPrefix = payload.copyOfRange(0, pausedBytes)
+            assertArrayEquals(
+                "All reported downloadedBytes must already be written cleanly to disk",
+                expectedPrefix,
+                diskBytes.copyOfRange(0, pausedBytes)
+            )
+
+            // Resume at full speed and confirm byte-exact file
+            limiter.limitBytesPerSec = 0L
+            val resumedSeg = seg.copy(downloadedBytes = pausedBytes.toLong(), isCompleted = false)
+            var finalBytes = 0L
+            engine.download(
+                url = server.url("/throttled.bin").toString(),
+                partFile = partFile,
+                totalBytes = payload.size.toLong(),
+                segments = listOf(resumedSeg)
+            ) { progress ->
+                finalBytes = progress.downloadedBytes
+            }
+
+            assertEquals(payload.size.toLong(), finalBytes)
+            assertArrayEquals(payload, partFile.readBytes())
         } finally {
             server.shutdown()
         }

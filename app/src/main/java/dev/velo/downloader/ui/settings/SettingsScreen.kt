@@ -120,6 +120,7 @@ fun SettingsScreen(
     onBrowserForceDarkChange: (Boolean) -> Unit,
     onProxyConfigChange: (Boolean, ProxyType, String, Int) -> Unit,
     onDnsProviderChange: (DnsProvider) -> Unit,
+    onStrictDohChange: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onInstallDownloadedUpdate: () -> Unit
 ) {
@@ -723,6 +724,19 @@ fun SettingsScreen(
                                     } else null
                                 )
                             }
+                        }
+
+                        if (settings.dnsProvider != DnsProvider.SYSTEM) {
+                            M3SettingsItem(
+                                icon = Icons.Rounded.VpnKey,
+                                title = "Strict DoH (No System Fallback)",
+                                subtitle = "Fail resolution instead of leaking queries to ISP DNS",
+                                iconContainerColor = cs.errorContainer,
+                                iconTint = cs.onErrorContainer,
+                                trailing = {
+                                    M3Switch(checked = settings.strictDoh, onCheckedChange = onStrictDohChange)
+                                }
+                            )
                         }
                     }
                 }

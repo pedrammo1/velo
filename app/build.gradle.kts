@@ -13,8 +13,8 @@ android {
         applicationId = "dev.velo.downloader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.0.0"
+        versionCode = 9
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,6 +28,10 @@ android {
         !keyAliasName.isNullOrBlank() &&
         !keyAliasPassword.isNullOrBlank() &&
         file(keystorePath).exists()
+
+    if (System.getenv("VELO_REQUIRE_RELEASE_SIGNING") == "true" && !hasReleaseKeystore) {
+        error("Release keystore secrets are required for tagged releases — refusing to sign with debug key")
+    }
 
     signingConfigs {
         if (hasReleaseKeystore) {

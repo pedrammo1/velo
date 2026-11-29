@@ -4,6 +4,8 @@ import android.app.Application
 import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
 import dev.velo.downloader.VeloApp
 import dev.velo.downloader.data.db.BookmarkEntity
 import dev.velo.downloader.data.db.HistoryEntity
@@ -249,20 +251,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeTab(tabId: String) {
         val current = tabsFlow.value
+        val closingTab = current.firstOrNull { it.id == tabId }
         closedTabIdsFlow.value = closedTabIdsFlow.value + tabId
-        if (current.size <= 1) {
+        val remaining = if (current.size <= 1) {
             val fresh = BrowserTab()
             tabsFlow.value = listOf(fresh)
             activeTabIdFlow.value = fresh.id
             tabGridOpenFlow.value = false
-            return
+            listOf(fresh)
+        } else {
+            val index = current.indexOfFirst { it.id == tabId }
+            val nextRemaining = current.filterNot { it.id == tabId }
+            tabsFlow.value = nextRemaining
+            if (activeTabIdFlow.value == tabId) {
+                val nextIdx = (index - 1).coerceIn(0, nextRemaining.lastIndex)
+                activeTabIdFlow.value = nextRemaining[nextIdx].id
+            }
+            nextRemaining
         }
-        val index = current.indexOfFirst { it.id == tabId }
-        val remaining = current.filterNot { it.id == tabId }
-        tabsFlow.value = remaining
-        if (activeTabIdFlow.value == tabId) {
-            val nextIdx = (index - 1).coerceIn(0, remaining.lastIndex)
-            activeTabIdFlow.value = remaining[nextIdx].id
+
+        if (closingTab?.isPrivate == true && remaining.none { it.isPrivate }) {
+            clearPrivateProfileData()
         }
     }
 
@@ -468,8 +477,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun getCookiesForUrl(url: String): String {
-        return runCatching { CookieManager.getInstance().getCookie(url).orEmpty() }.getOrDefault("")
+    fun getCookiesForUrl(url: String, isPrivate: Boolean = false): String {
+        return runCatching {
+            val cm = if (isPrivate && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                ProfileStore.getInstance().getProfile(PRIVATE_WEBVIEW_PROFILE)?.cookieManager
+            } else {
+                CookieManager.getInstance()
+            }
+            cm?.getCookie(url).orEmpty()
+        }.getOrDefault("")
+    }
+
+    fun clearPrivateProfileData() {
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                val store = ProfileStore.getInstance()
+                store.getProfile(PRIVATE_WEBVIEW_PROFILE)?.cookieManager?.removeAllCookies(null)
+                store.deleteProfile(PRIVATE_WEBVIEW_PROFILE)
+            }
+        }
     }
 
     fun clearSniffed() {

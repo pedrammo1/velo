@@ -46,6 +46,7 @@ jobs:
           VELO_KEYSTORE_PASSWORD: ${{ secrets.VELO_KEYSTORE_PASSWORD }}
           VELO_KEY_ALIAS: ${{ secrets.VELO_KEY_ALIAS }}
           VELO_KEY_PASSWORD: ${{ secrets.VELO_KEY_PASSWORD }}
+          VELO_REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: gradle assembleRelease --stacktrace
 
       - name: Prepare Release APKs

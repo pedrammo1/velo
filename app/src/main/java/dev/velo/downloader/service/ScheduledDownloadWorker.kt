@@ -1,11 +1,17 @@
 package dev.velo.downloader.service
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -83,6 +89,7 @@ class ScheduledDownloadWorker(
             MODE_START_DOWNLOAD -> {
                 val id = inputData.getLong(KEY_DOWNLOAD_ID, -1L)
                 if (id > 0L) {
+                    runCatching { setForeground(createForegroundInfo()) }
                     app.coordinator.triggerScheduledDownload(id)
                 }
                 Result.success()
@@ -92,6 +99,33 @@ class ScheduledDownloadWorker(
                 Result.success()
             }
             else -> Result.success()
+        }
+    }
+
+    private fun createForegroundInfo(): ForegroundInfo {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val channel = NotificationChannel(
+                DownloadForegroundService.CHANNEL_ID,
+                "Active Downloads",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            nm?.createNotificationChannel(channel)
+        }
+        val notification = NotificationCompat.Builder(applicationContext, DownloadForegroundService.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Scheduled Download Starting")
+            .setContentText("Preparing Velo engine...")
+            .setOngoing(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                DownloadForegroundService.NOTIFICATION_ID + 1,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(DownloadForegroundService.NOTIFICATION_ID + 1, notification)
         }
     }
 }

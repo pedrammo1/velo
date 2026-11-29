@@ -128,7 +128,8 @@ data class VeloSettings(
     val proxyType: ProxyType = ProxyType.HTTP,
     val proxyHost: String = "",
     val proxyPort: Int = 1080,
-    val dnsProvider: DnsProvider = DnsProvider.SYSTEM
+    val dnsProvider: DnsProvider = DnsProvider.SYSTEM,
+    val strictDoh: Boolean = false
 )
 
 fun VeloSettings.buildProxyUriOrNull(): String? {
@@ -169,6 +170,7 @@ class VeloPreferences(private val context: Context) {
         val PROXY_HOST = stringPreferencesKey("proxy_host")
         val PROXY_PORT = intPreferencesKey("proxy_port")
         val DNS_PROVIDER = stringPreferencesKey("dns_provider")
+        val STRICT_DOH = booleanPreferencesKey("strict_doh")
     }
 
     val settingsFlow: Flow<VeloSettings> = context.dataStore.data.map { prefs ->
@@ -204,7 +206,8 @@ class VeloPreferences(private val context: Context) {
             } ?: ProxyType.HTTP,
             proxyHost = prefs[Keys.PROXY_HOST].orEmpty(),
             proxyPort = (prefs[Keys.PROXY_PORT] ?: 1080).coerceIn(1, 65535),
-            dnsProvider = DnsProvider.fromIdOrName(prefs[Keys.DNS_PROVIDER])
+            dnsProvider = DnsProvider.fromIdOrName(prefs[Keys.DNS_PROVIDER]),
+            strictDoh = prefs[Keys.STRICT_DOH] ?: false
         )
     }
 
@@ -335,5 +338,9 @@ class VeloPreferences(private val context: Context) {
 
     suspend fun setDnsProvider(provider: DnsProvider) {
         context.dataStore.edit { it[Keys.DNS_PROVIDER] = provider.id }
+    }
+
+    suspend fun setStrictDoh(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STRICT_DOH] = enabled }
     }
 }

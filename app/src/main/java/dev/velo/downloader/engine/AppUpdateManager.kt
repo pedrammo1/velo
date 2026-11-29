@@ -16,11 +16,13 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 data class ReleaseAssetInfo(
     val name: String,
     val downloadUrl: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val sha256Digest: String? = null
 )
 
 data class AppReleaseInfo(
@@ -32,6 +34,18 @@ data class AppReleaseInfo(
 
 object AppUpdateManager {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/pedrammo1/velo/releases/latest"
+
+    @Volatile
+    private var cachedReleaseETag: String? = null
+
+    @Volatile
+    private var cachedReleaseTag: String? = null
+
+    @Volatile
+    private var cachedReleaseNotes: String = ""
+
+    @Volatile
+    private var cachedAssets: List<ReleaseAssetInfo> = emptyList()
 
     fun parseVersionNumbers(version: String): List<Int> {
         val cleaned = version.trim()
@@ -75,17 +89,31 @@ object AppUpdateManager {
 
     suspend fun fetchLatestRelease(
         client: OkHttpClient,
-        supportedAbis: Array<String> = Build.SUPPORTED_ABIS
+        supportedAbis: Array<String> = Build.SUPPORTED_ABIS,
+        apiUrl: String = LATEST_RELEASE_API
     ): Result<AppReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(LATEST_RELEASE_API)
+            val reqBuilder = Request.Builder()
+                .url(apiUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Velo-Android-Updater")
                 .get()
-                .build()
+            if (apiUrl == LATEST_RELEASE_API) {
+                cachedReleaseETag?.let { reqBuilder.header("If-None-Match", it) }
+            }
 
-            client.newCall(request).execute().use { res ->
+            client.newCall(reqBuilder.build()).execute().use { res ->
+                if (res.code == 304 && apiUrl == LATEST_RELEASE_API && cachedReleaseTag != null && cachedAssets.isNotEmpty()) {
+                    val tag = cachedReleaseTag!!
+                    val bestApk = selectBestApkAsset(cachedAssets, supportedAbis)
+                        ?: throw IllegalStateException("No compatible APK asset found in release $tag")
+                    return@runCatching AppReleaseInfo(
+                        tagName = tag,
+                        versionName = tag.removePrefix("v").removePrefix("V"),
+                        releaseNotes = cachedReleaseNotes,
+                        apkAsset = bestApk
+                    )
+                }
                 if (!res.isSuccessful) {
                     throw IllegalStateException("GitHub API returned HTTP ${res.code}")
                 }
@@ -102,9 +130,23 @@ object AppUpdateManager {
                         val name = item.optString("name")
                         val url = item.optString("browser_download_url")
                         val size = item.optLong("size", -1L)
+                        val rawDigest = item.optString("digest").trim()
+                        val sha256 = rawDigest
+                            .takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                            ?.substringAfter(':')
+                            ?.trim()
+                            ?.takeIf { it.length == 64 }
                         if (name.isNotBlank() && url.isNotBlank()) {
-                            assets.add(ReleaseAssetInfo(name, url, size))
+                            assets.add(ReleaseAssetInfo(name, url, size, sha256))
                         }
+                    }
+                }
+                if (apiUrl == LATEST_RELEASE_API) {
+                    res.header("ETag")?.let { etag ->
+                        cachedReleaseETag = etag
+                        cachedReleaseTag = tag
+                        cachedReleaseNotes = body
+                        cachedAssets = assets
                     }
                 }
                 val bestApk = selectBestApkAsset(assets, supportedAbis)
@@ -141,6 +183,7 @@ object AppUpdateManager {
                 .get()
                 .build()
 
+            val digest = MessageDigest.getInstance("SHA-256")
             client.newCall(request).execute().use { res ->
                 if (!res.isSuccessful) {
                     throw IllegalStateException("Download failed (HTTP ${res.code})")
@@ -157,6 +200,7 @@ object AppUpdateManager {
                             val read = input.read(buf)
                             if (read <= 0) break
                             out.write(buf, 0, read)
+                            digest.update(buf, 0, read)
                             downloaded += read
                             val now = System.currentTimeMillis()
                             if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
@@ -165,6 +209,15 @@ object AppUpdateManager {
                             }
                         }
                     }
+                }
+            }
+
+            val expectedSha = release.apkAsset.sha256Digest?.trim()?.takeIf { it.isNotEmpty() }
+            if (expectedSha != null) {
+                val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    tempFile.delete()
+                    throw SecurityException("APK SHA-256 checksum mismatch (update aborted)")
                 }
             }
 

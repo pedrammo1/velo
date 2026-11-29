@@ -61,7 +61,7 @@ interface DownloadDao {
 
     @Query(
         "UPDATE downloads SET status = :status, outputUri = :outputUri, downloadedBytes = :downloadedBytes, " +
-            "speedBytesPerSec = 0, etaSeconds = 0, completedAtMillis = :completedAt WHERE id = :id"
+            "speedBytesPerSec = 0, etaSeconds = 0, completedAtMillis = :completedAt, cookie = null WHERE id = :id"
     )
     suspend fun markCompleted(
         id: Long,

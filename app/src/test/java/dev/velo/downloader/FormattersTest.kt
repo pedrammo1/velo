@@ -6,6 +6,7 @@ import dev.velo.downloader.data.prefs.ProxyType
 import dev.velo.downloader.data.prefs.SearchEngine
 import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
+import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.extensions.sniffer.MediaSnifferExtension
 import dev.velo.downloader.ui.common.Formatters
 import org.junit.Assert.assertEquals
@@ -99,5 +100,13 @@ class FormattersTest {
         assertEquals(DnsProvider.SYSTEM, DnsProvider.fromIdOrName(null))
         assertEquals("https://dns.adguard-dns.com/dns-query", DnsProvider.ADGUARD.dohUrl)
         assertEquals("https://cloudflare-dns.com/dns-query", DnsProvider.fromIdOrName("cloudflare").dohUrl)
+    }
+
+    @Test
+    fun sanitizeFileNameTruncatesPersianUtf8WithinFilesystemByteLimit() {
+        val longPersianName = "فایل_ویدیویی_بسیار_طولانی_".repeat(12) + "فیلم.mp4"
+        val sanitized = FileCategoryResolver.sanitizeFileName(longPersianName)
+        assertTrue(sanitized.endsWith(".mp4"))
+        assertTrue(sanitized.toByteArray(Charsets.UTF_8).size <= 220)
     }
 }

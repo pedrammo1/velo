@@ -72,18 +72,37 @@ object FileCategoryResolver {
             .replace(INVALID_FILENAME_CHARS, "_")
             .trim('.')
             .ifBlank { "velo_download" }
-        return if (cleaned.length > 180) {
-            val dot = cleaned.lastIndexOf('.')
-            if (dot > 0 && cleaned.length - dot <= 12) {
-                val ext = cleaned.substring(dot)
-                cleaned.take(180 - ext.length) + ext
-            } else {
-                cleaned.take(180)
-            }
-        } else {
-            cleaned
-        }
+        val utf8Bytes = cleaned.toByteArray(StandardCharsets.UTF_8)
+        if (utf8Bytes.size <= MAX_FILENAME_UTF8_BYTES) return cleaned
+
+        val dot = cleaned.lastIndexOf('.')
+        val ext = if (dot > 0 && cleaned.length - dot <= 16) cleaned.substring(dot) else ""
+        val extBytes = ext.toByteArray(StandardCharsets.UTF_8).size
+        val baseBudget = (MAX_FILENAME_UTF8_BYTES - extBytes).coerceAtLeast(16)
+        val basePart = if (ext.isNotEmpty()) cleaned.substring(0, dot) else cleaned
+
+        val truncatedBase = truncateToUtf8Bytes(basePart, baseBudget).trimEnd('.').ifEmpty { "file" }
+        return truncatedBase + ext
     }
+
+    private fun truncateToUtf8Bytes(text: String, maxBytes: Int): String {
+        if (maxBytes <= 0) return ""
+        val sb = StringBuilder(text.length)
+        var usedBytes = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val cpBytes = text.substring(i, i + charCount).toByteArray(StandardCharsets.UTF_8).size
+            if (usedBytes + cpBytes > maxBytes) break
+            sb.appendCodePoint(cp)
+            usedBytes += cpBytes
+            i += charCount
+        }
+        return sb.toString()
+    }
+
+    private const val MAX_FILENAME_UTF8_BYTES = 220
 
     fun categorize(fileName: String, mimeType: String?): FileCategory {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)

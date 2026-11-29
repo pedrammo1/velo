@@ -9,6 +9,7 @@ import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.engine.DohDnsResolver
 import dev.velo.downloader.engine.DownloadEngineCoordinator
+import dev.velo.downloader.engine.OriginHostTag
 import dev.velo.downloader.extensions.ExtensionRegistry
 import dev.velo.downloader.service.ScheduledDownloadWorker
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -65,14 +67,39 @@ class VeloApp : Application() {
         }
 
         okHttpClient = OkHttpClient.Builder()
-            .dns(DohDnsResolver { activeProxySettings.dnsProvider })
+            .dns(
+                DohDnsResolver(
+                    providerSelector = { activeProxySettings.dnsProvider },
+                    strictDohSelector = { activeProxySettings.strictDoh },
+                    proxySelector = dynamicProxySelector
+                )
+            )
             .proxySelector(dynamicProxySelector)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val originHost = req.tag(OriginHostTag::class.java)?.originHost
+                val sanitized = if (
+                    originHost != null &&
+                    !originHost.equals(req.url.host, ignoreCase = true) &&
+                    req.header("Cookie") != null
+                ) {
+                    req.newBuilder().removeHeader("Cookie").build()
+                } else {
+                    req
+                }
+                chain.proceed(sanitized)
+            }
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .build()
+
+        // Force HTTP/1.1 on multi-segment transfers so segments use genuinely independent TCP sockets
+        val downloadOkHttpClient = okHttpClient.newBuilder()
+            .protocols(listOf(Protocol.HTTP_1_1))
             .build()
 
         val db = VeloDatabase.getInstance(this)
@@ -85,7 +112,13 @@ class VeloApp : Application() {
             }
         }
         extensions = ExtensionRegistry(this, repository, okHttpClient)
-        coordinator = DownloadEngineCoordinator(this, repository, extensions, okHttpClient)
+        coordinator = DownloadEngineCoordinator(
+            context = this,
+            repository = repository,
+            extensions = extensions,
+            okHttpClient = okHttpClient,
+            downloadOkHttpClient = downloadOkHttpClient
+        )
 
         ScheduledDownloadWorker.schedulePeriodicExtensionUpdates(this)
     }

@@ -6,18 +6,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.InetAddress
+import java.net.ProxySelector
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * DNS-over-HTTPS (DoH) resolver inspired by MDM.
- * Uses an isolated bootstrap OkHttpClient with system DNS to avoid lookup recursion,
- * and falls back seamlessly to Dns.SYSTEM when configured or on network error.
+ * DNS-over-HTTPS (DoH) resolver with A + AAAA resolution, TTL caching,
+ * proxy-aware bootstrap requests, and optional strict no-fallback mode.
  */
 class DohDnsResolver(
-    private val providerSelector: () -> DnsProvider
+    private val providerSelector: () -> DnsProvider,
+    private val strictDohSelector: () -> Boolean = { false },
+    private val proxySelector: ProxySelector? = null
 ) : Dns {
 
     private data class CacheEntry(
@@ -27,12 +30,17 @@ class DohDnsResolver(
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
 
-    // Isolated client using system DNS strictly for DoH endpoint resolution
+    // Isolated client using system DNS strictly for resolving the DoH endpoint itself
     private val bootstrapClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(Dns.SYSTEM)
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
+            .apply {
+                if (proxySelector != null) {
+                    proxySelector(proxySelector)
+                }
+            }
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
             .build()
     }
 
@@ -56,42 +64,61 @@ class DohDnsResolver(
             }
         }
 
-        val resolved = queryDoh(dohUrl, hostname)
-        if (resolved.isNotEmpty()) {
-            cache[cacheKey] = CacheEntry(resolved, now + CACHE_TTL_MS)
-            return resolved
+        val (v4Addresses, v4TtlMs) = queryDohRecord(dohUrl, hostname, "A", 1)
+        val (v6Addresses, v6TtlMs) = queryDohRecord(dohUrl, hostname, "AAAA", 28)
+        val combined = (v4Addresses + v6Addresses).distinctBy { it.hostAddress }
+
+        if (combined.isNotEmpty()) {
+            val ttlMs = minOf(v4TtlMs, v6TtlMs).coerceIn(MIN_CACHE_TTL_MS, MAX_CACHE_TTL_MS)
+            cache[cacheKey] = CacheEntry(combined, now + ttlMs)
+            return combined
+        }
+
+        if (strictDohSelector()) {
+            throw UnknownHostException("Strict DoH failed to resolve $hostname via ${provider.label}")
         }
 
         return Dns.SYSTEM.lookup(hostname)
     }
 
-    private fun queryDoh(baseUrl: String, hostname: String): List<InetAddress> {
+    private fun queryDohRecord(
+        baseUrl: String,
+        hostname: String,
+        recordType: String,
+        expectedTypeCode: Int
+    ): Pair<List<InetAddress>, Long> {
         return runCatching {
             val encoded = URLEncoder.encode(hostname, StandardCharsets.UTF_8.name())
             val req = Request.Builder()
-                .url("$baseUrl?name=$encoded&type=A")
+                .url("$baseUrl?name=$encoded&type=$recordType")
                 .header("Accept", "application/dns-json")
                 .get()
                 .build()
 
             bootstrapClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return emptyList()
+                if (!res.isSuccessful) return emptyList<InetAddress>() to DEFAULT_CACHE_TTL_MS
                 val raw = res.body?.string().orEmpty()
                 val json = JSONObject(raw)
-                val answers = json.optJSONArray("Answer") ?: return emptyList()
+                val answers = json.optJSONArray("Answer")
+                    ?: return emptyList<InetAddress>() to DEFAULT_CACHE_TTL_MS
                 val out = mutableListOf<InetAddress>()
+                var minTtlMs = DEFAULT_CACHE_TTL_MS
                 for (i in 0 until answers.length()) {
                     val obj = answers.optJSONObject(i) ?: continue
-                    if (obj.optInt("type") == 1) { // DNS A record
+                    if (obj.optInt("type") == expectedTypeCode) {
                         val ip = obj.optString("data").trim()
+                        val ttlSec = obj.optLong("TTL", 0L)
+                        if (ttlSec > 0L) {
+                            minTtlMs = minOf(minTtlMs, ttlSec * 1000L)
+                        }
                         if (ip.isNotEmpty()) {
                             runCatching { InetAddress.getByName(ip) }.getOrNull()?.let { out.add(it) }
                         }
                     }
                 }
-                out
+                out to minTtlMs
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList<InetAddress>() to DEFAULT_CACHE_TTL_MS)
     }
 
     private fun isIpLiteral(host: String): Boolean {
@@ -99,6 +126,8 @@ class DohDnsResolver(
     }
 
     companion object {
-        private const val CACHE_TTL_MS = 60_000L
+        private const val MIN_CACHE_TTL_MS = 30_000L
+        private const val DEFAULT_CACHE_TTL_MS = 60_000L
+        private const val MAX_CACHE_TTL_MS = 3_600_000L
     }
 }

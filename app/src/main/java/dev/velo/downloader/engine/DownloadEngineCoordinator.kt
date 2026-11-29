@@ -2,8 +2,10 @@ package dev.velo.downloader.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.StatFs
 import dev.velo.downloader.data.db.DownloadEngineType
 import dev.velo.downloader.data.db.DownloadEntity
 import dev.velo.downloader.data.db.DownloadStatus
@@ -17,6 +19,7 @@ import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
 import dev.velo.downloader.extensions.ytdlp.YtDlpProgressParser
 import dev.velo.downloader.service.DownloadForegroundService
 import dev.velo.downloader.service.ScheduledDownloadWorker
+import dev.velo.downloader.ui.common.Formatters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,20 +34,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 class DownloadEngineCoordinator(
     private val context: Context,
     private val repository: DownloadRepository,
     private val extensions: ExtensionRegistry,
-    val okHttpClient: OkHttpClient
+    val okHttpClient: OkHttpClient,
+    val downloadOkHttpClient: OkHttpClient = okHttpClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dispatchMutex = Mutex()
     private val activeJobs = ConcurrentHashMap<Long, Job>()
 
     val speedLimiter = SpeedLimiter(0L)
-    val multiSegmentEngine = MultiSegmentDownloadEngine(okHttpClient, speedLimiter)
+    val multiSegmentEngine = MultiSegmentDownloadEngine(downloadOkHttpClient, speedLimiter)
 
     private val _speedHistory = MutableStateFlow<Map<Long, List<Float>>>(emptyMap())
     val speedHistory: StateFlow<Map<Long, List<Float>>> = _speedHistory.asStateFlow()
@@ -60,17 +65,88 @@ class DownloadEngineCoordinator(
             repository.settingsFlow.collect { settings ->
                 currentSettings = settings
                 applyEffectiveSpeedLimit(settings)
+                if (settings.wifiOnly && !isOnUnmeteredWifi() && activeJobs.isNotEmpty()) {
+                    suspendActiveForNetworkConstraint("Waiting for Wi-Fi")
+                } else if (!settings.wifiOnly || isOnUnmeteredWifi()) {
+                    dispatchQueue()
+                }
             }
         }
         scope.launch {
-            val dangling = repository.getByStatuses(
+            val interrupted = repository.getByStatuses(
                 listOf(DownloadStatus.CONNECTING, DownloadStatus.DOWNLOADING, DownloadStatus.MERGING)
             )
-            dangling.forEach { item ->
-                repository.updateStatus(item.id, DownloadStatus.PAUSED)
+            interrupted.forEach { item ->
+                repository.updateProgress(
+                    id = item.id,
+                    status = DownloadStatus.QUEUED,
+                    downloadedBytes = item.downloadedBytes,
+                    speed = 0L,
+                    eta = -1L,
+                    error = null
+                )
             }
             dispatchQueue()
         }
+        registerConnectivityWatcher()
+    }
+
+    private fun registerConnectivityWatcher() {
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scope.launch {
+                        if (!currentSettings.wifiOnly || isOnUnmeteredWifi()) {
+                            dispatchQueue()
+                        }
+                    }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    scope.launch {
+                        if (currentSettings.wifiOnly && !isOnUnmeteredWifi()) {
+                            if (activeJobs.isNotEmpty()) {
+                                suspendActiveForNetworkConstraint("Waiting for Wi-Fi")
+                            }
+                        } else {
+                            dispatchQueue()
+                        }
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    scope.launch {
+                        if (currentSettings.wifiOnly && !isOnUnmeteredWifi() && activeJobs.isNotEmpty()) {
+                            suspendActiveForNetworkConstraint("Waiting for Wi-Fi")
+                        }
+                    }
+                }
+            })
+        }
+    }
+
+    private suspend fun suspendActiveForNetworkConstraint(reason: String) {
+        val ids = activeJobs.keys.toList()
+        ids.forEach { id ->
+            activeJobs.remove(id)?.cancel()
+            val entity = repository.getDownload(id)
+            if (entity?.engineType == DownloadEngineType.YT_DLP) {
+                extensions.ytDlp.cancel(ytDlpProcessId(id))
+            }
+            if (entity != null && entity.status != DownloadStatus.COMPLETED) {
+                repository.updateProgress(
+                    id = id,
+                    status = DownloadStatus.QUEUED,
+                    downloadedBytes = entity.downloadedBytes,
+                    speed = 0L,
+                    eta = -1L,
+                    error = reason
+                )
+            }
+            clearLiveMetrics(id)
+        }
+        syncForegroundService()
     }
 
     private fun applyEffectiveSpeedLimit(settings: VeloSettings) {
@@ -479,8 +555,25 @@ class DownloadEngineCoordinator(
         }
 
         val partFile = File(entity.partFilePath)
+        partFile.parentFile?.mkdirs()
+
+        // Verify sufficient free internal storage before pre-allocating
+        if (entity.totalBytes > 0L) {
+            val parentDir = partFile.parentFile ?: context.filesDir
+            val availableBytes = runCatching { StatFs(parentDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
+            val alreadyAllocated = if (partFile.exists()) partFile.length() else 0L
+            val neededBytes = (entity.totalBytes - alreadyAllocated).coerceAtLeast(0L) + (16L * 1024L * 1024L)
+            if (availableBytes < neededBytes) {
+                throw IOException(
+                    "Insufficient storage: need ${Formatters.formatBytes(neededBytes)}, " +
+                        "${Formatters.formatBytes(availableBytes)} free"
+                )
+            }
+        }
+
         var lastSegmentPersistTime = 0L
         var lastSegmentSignature = segments.map { it.segmentIndex to it.endByte }
+        var finalReportedBytes = entity.downloadedBytes
 
         multiSegmentEngine.download(
             url = entity.url,
@@ -489,8 +582,10 @@ class DownloadEngineCoordinator(
             segments = segments,
             referer = entity.referer,
             userAgent = entity.userAgent,
-            cookie = entity.cookie
+            cookie = entity.cookie,
+            ifRange = entity.etag ?: entity.lastModified
         ) { progress ->
+            finalReportedBytes = progress.downloadedBytes
             appendSpeedSample(entity.id, progress.speedBytesPerSec.toFloat())
             if (progress.lanes.isNotEmpty()) {
                 _liveLanes.value = _liveLanes.value + (entity.id to progress.lanes)
@@ -535,10 +630,15 @@ class DownloadEngineCoordinator(
             }
         }
 
+        if (entity.totalBytes > 0L && finalReportedBytes != entity.totalBytes) {
+            throw IOException("Incomplete download ($finalReportedBytes / ${entity.totalBytes} bytes)")
+        }
+
+        val completedBytes = if (entity.totalBytes > 0L) finalReportedBytes else partFile.length()
         repository.updateProgress(
             id = entity.id,
             status = DownloadStatus.MERGING,
-            downloadedBytes = partFile.length(),
+            downloadedBytes = completedBytes,
             speed = 0L,
             eta = 0L
         )
@@ -567,7 +667,6 @@ class DownloadEngineCoordinator(
             baseFolder = settings.defaultDownloadFolder,
             customTreeUri = entity.targetTreeUri ?: settings.customDownloadTreeUri
         )
-        val completedBytes = if (entity.totalBytes > 0L) entity.totalBytes else partFile.length()
         repository.markCompleted(
             id = entity.id,
             outputUri = uriString,

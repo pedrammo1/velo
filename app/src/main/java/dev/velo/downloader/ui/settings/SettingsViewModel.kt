@@ -93,6 +93,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { repo.setDnsProvider(provider) }
     }
 
+    fun setStrictDoh(enabled: Boolean) {
+        viewModelScope.launch { repo.setStrictDoh(enabled) }
+    }
+
     fun resetDownloadEngineDefaults() {
         viewModelScope.launch { repo.resetDownloadEngineDefaults() }
     }

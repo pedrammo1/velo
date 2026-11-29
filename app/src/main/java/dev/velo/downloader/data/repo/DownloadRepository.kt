@@ -158,4 +158,6 @@ class DownloadRepository(
     suspend fun setKeepCpuAwake(enabled: Boolean) = preferences.setKeepCpuAwake(enabled)
 
     suspend fun setDnsProvider(provider: DnsProvider) = preferences.setDnsProvider(provider)
+
+    suspend fun setStrictDoh(enabled: Boolean) = preferences.setStrictDoh(enabled)
 }

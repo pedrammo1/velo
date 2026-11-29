@@ -794,7 +794,7 @@ fun BrowserScreen(
                                     activeTab.title,
                                     activeTab.url,
                                     currentWebView.settings.userAgentString,
-                                    viewModel.getCookiesForUrl(activeTab.url)
+                                    viewModel.getCookiesForUrl(activeTab.url, activeTab.isPrivate)
                                 )
                             }
                         },
@@ -890,7 +890,7 @@ fun BrowserScreen(
                         name,
                         activeTab.url,
                         currentWebView.settings.userAgentString,
-                        viewModel.getCookiesForUrl(url)
+                        viewModel.getCookiesForUrl(url, activeTab.isPrivate)
                     )
                 },
                 onOpenNewTab = { url, isPriv ->
@@ -950,7 +950,7 @@ fun BrowserScreen(
                         activeTab.title,
                         url,
                         currentWebView.settings.userAgentString,
-                        viewModel.getCookiesForUrl(url)
+                        viewModel.getCookiesForUrl(url, activeTab.isPrivate)
                     )
                 }
             },
@@ -983,6 +983,7 @@ fun BrowserScreen(
             onClearBrowsingData = {
                 currentWebView.clearCache(true)
                 CookieManager.getInstance().removeAllCookies(null)
+                viewModel.clearPrivateProfileData()
                 viewModel.clearHistory()
             },
             onDismiss = { showMoreMenuSheet = false }
@@ -1003,7 +1004,7 @@ fun BrowserScreen(
                     media.fileName,
                     media.referer ?: activeTab.url,
                     media.userAgent ?: currentWebView.settings.userAgentString,
-                    viewModel.getCookiesForUrl(media.url)
+                    viewModel.getCookiesForUrl(media.url, activeTab.isPrivate)
                 )
             },
             onDismiss = { showSnifferSheet = false }

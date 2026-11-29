@@ -32,20 +32,19 @@ object MediaStoreExporter {
             ?: "application/octet-stream"
 
         if (!customTreeUri.isNullOrBlank()) {
-            val safResult = runCatching {
-                exportToSafTree(
-                    context = context,
-                    sourceFile = sourceFile,
-                    treeUri = Uri.parse(customTreeUri),
-                    fileName = fileName,
-                    mimeType = resolvedMime,
-                    category = category,
-                    autoCategorize = autoCategorize
-                )
-            }.getOrNull()
+            val safResult = exportToSafTree(
+                context = context,
+                sourceFile = sourceFile,
+                treeUri = Uri.parse(customTreeUri),
+                fileName = fileName,
+                mimeType = resolvedMime,
+                category = category,
+                autoCategorize = autoCategorize
+            )
             if (!safResult.isNullOrBlank()) {
                 return@withContext safResult
             }
+            throw java.io.IOException("Unable to write to selected folder or SD card — re-select folder in Settings")
         }
 
         val subFolder = if (autoCategorize) "$baseFolder/${category.label}" else baseFolder
