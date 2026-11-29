@@ -155,7 +155,7 @@ class MultiSegmentEngineTest {
     }
 
     @Test
-    fun workStealingMultiSegmentCapturesEtagLatencyAndLiveLanes() = runBlocking {
+    fun workStealingMultiSegmentCapturesEtagLatencyAndLiveLanes() = runTest {
         val payload = ByteArray(2_600_000) { ((it * 7) % 251).toByte() }
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {

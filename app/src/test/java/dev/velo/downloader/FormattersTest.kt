@@ -94,10 +94,10 @@ class FormattersTest {
 
     @Test
     fun accentPaletteAndDnsProviderRoundTrip() {
-        assertEquals(AccentPalette.COBALT, AccentPalette.fromId(null))
-        assertEquals(AccentPalette.AMETHYST, AccentPalette.fromId("amethyst"))
-        assertEquals(DnsProvider.SYSTEM, DnsProvider.fromId(null))
+        assertEquals(AccentPalette.COBALT, AccentPalette.fromIdOrName(null))
+        assertEquals(AccentPalette.VIOLET, AccentPalette.fromIdOrName("violet"))
+        assertEquals(DnsProvider.SYSTEM, DnsProvider.fromIdOrName(null))
         assertEquals("https://dns.adguard-dns.com/dns-query", DnsProvider.ADGUARD.dohUrl)
-        assertEquals("https://cloudflare-dns.com/dns-query", DnsProvider.fromId("cloudflare").dohUrl)
+        assertEquals("https://cloudflare-dns.com/dns-query", DnsProvider.fromIdOrName("cloudflare").dohUrl)
     }
 }
