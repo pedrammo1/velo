@@ -314,7 +314,14 @@ class MultiSegmentEngineTest {
 
         try {
             val engine = MultiSegmentDownloadEngine(OkHttpClient())
-            val seg = SegmentEntity(31L, 0, 0L, payload.size - 1L, 0L, false)
+            val seg = SegmentEntity(
+                downloadId = 31L,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = payload.size - 1L,
+                downloadedBytes = 0L,
+                isCompleted = false
+            )
             val partFile = File.createTempFile("velo_badrange_", ".part").apply { deleteOnExit() }
             try {
                 engine.download(
@@ -355,7 +362,14 @@ class MultiSegmentEngineTest {
 
         try {
             val engine = MultiSegmentDownloadEngine(OkHttpClient())
-            val seg = SegmentEntity(32L, 0, 0L, payload.size - 1L, 0L, false)
+            val seg = SegmentEntity(
+                downloadId = 32L,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = payload.size - 1L,
+                downloadedBytes = 0L,
+                isCompleted = false
+            )
             val partFile = File.createTempFile("velo_short206_", ".part").apply { deleteOnExit() }
             var lastBytes = 0L
             engine.download(
@@ -388,7 +402,14 @@ class MultiSegmentEngineTest {
 
         try {
             val engine = MultiSegmentDownloadEngine(OkHttpClient())
-            val seg = SegmentEntity(33L, 0, 0L, 4095L, 0L, false)
+            val seg = SegmentEntity(
+                downloadId = 33L,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = 4095L,
+                downloadedBytes = 0L,
+                isCompleted = false
+            )
             val partFile = File.createTempFile("velo_404_", ".part").apply { deleteOnExit() }
             try {
                 engine.download(
@@ -409,7 +430,7 @@ class MultiSegmentEngineTest {
 
     @Test
     fun pauseDuringSpeedThrottlingNeverOvercountsBytesAndResumesByteExact() = runTest {
-        val payload = ByteArray(256_000) { ((it + 1) * 3 % 251).toByte() }
+        val payload = ByteArray(384_000) { ((it + 1) * 3 % 251).toByte() }
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -431,9 +452,16 @@ class MultiSegmentEngineTest {
         server.start()
 
         try {
-            val limiter = SpeedLimiter(limitBytesPerSec = 96_000L)
+            val limiter = SpeedLimiter(limitBytesPerSec = 64_000L)
             val engine = MultiSegmentDownloadEngine(OkHttpClient(), limiter)
-            val seg = SegmentEntity(34L, 0, 0L, payload.size - 1L, 0L, false)
+            val seg = SegmentEntity(
+                downloadId = 34L,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = payload.size - 1L,
+                downloadedBytes = 0L,
+                isCompleted = false
+            )
             val partFile = File.createTempFile("velo_throttle_", ".part").apply { deleteOnExit() }
             var savedSnap: dev.velo.downloader.engine.SegmentSnapshot? = null
 
@@ -448,7 +476,11 @@ class MultiSegmentEngineTest {
                 }
             }
 
-            Thread.sleep(650L)
+            var waited = 0
+            while ((savedSnap?.downloadedBytes ?: 0L) <= 0L && waited < 25) {
+                Thread.sleep(100L)
+                waited++
+            }
             job.cancel()
             try {
                 job.await()
