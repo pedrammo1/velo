@@ -98,6 +98,27 @@ class AppUpdateManagerTest {
             ) { _, _ -> }
             assertTrue(tamperedResult.isFailure)
             assertTrue(tamperedResult.exceptionOrNull() is SecurityException)
+
+            // Reusing already-verified cached APK avoids redundant download
+            val cachedReuse = AppUpdateManager.downloadUpdateApk(
+                context = testContext,
+                client = OkHttpClient(),
+                release = validRelease
+            ) { _, _ -> }.getOrThrow()
+            assertEquals(downloaded.absolutePath, cachedReuse.absolutePath)
+            assertEquals(2, server.requestCount)
+
+            // Fail-closed when SHA-256 digest is absent
+            val noDigestRelease = validRelease.copy(
+                apkAsset = validRelease.apkAsset.copy(sha256Digest = null)
+            )
+            val missingDigestResult = AppUpdateManager.downloadUpdateApk(
+                context = testContext,
+                client = OkHttpClient(),
+                release = noDigestRelease
+            ) { _, _ -> }
+            assertTrue(missingDigestResult.isFailure)
+            assertTrue(missingDigestResult.exceptionOrNull() is SecurityException)
         } finally {
             server.shutdown()
             tempCache.deleteRecursively()

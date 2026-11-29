@@ -126,6 +126,8 @@ class DownloadForegroundService : LifecycleService() {
         }
 
         val app = application as VeloApp
+        var lastNotifyTime = 0L
+        var lastNotifyKey = ""
         lifecycleScope.launch {
             combine(
                 app.repository.downloadsFlow,
@@ -135,6 +137,7 @@ class DownloadForegroundService : LifecycleService() {
             }.collectLatest { (items, keepAwake) ->
                 val active = items.map { it.download }.filter { it.isActive }
                 if (active.isEmpty()) {
+                    lastNotifyKey = ""
                     updateWakeLock(false)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -154,10 +157,16 @@ class DownloadForegroundService : LifecycleService() {
                     } else {
                         "${active.size} active downloads"
                     }
-                    notificationManager.notify(
-                        NOTIFICATION_ID,
-                        buildNotification(active.size, totalSpeed, progress, title)
-                    )
+                    val now = System.currentTimeMillis()
+                    val notifyKey = "${active.size}:$title:$progress"
+                    if (notifyKey != lastNotifyKey || now - lastNotifyTime >= 900L) {
+                        lastNotifyKey = notifyKey
+                        lastNotifyTime = now
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildNotification(active.size, totalSpeed, progress, title)
+                        )
+                    }
                 }
             }
         }
@@ -168,16 +177,18 @@ class DownloadForegroundService : LifecycleService() {
         if (intent?.action == ACTION_PAUSE_ALL) {
             (application as VeloApp).coordinator.pauseAll()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onTimeout(startId: Int) {
+        (application as? VeloApp)?.coordinator?.pauseAllForTimeout()
         updateWakeLock(false)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        (application as? VeloApp)?.coordinator?.pauseAllForTimeout()
         updateWakeLock(false)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()

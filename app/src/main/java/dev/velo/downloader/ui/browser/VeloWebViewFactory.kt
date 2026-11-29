@@ -73,7 +73,7 @@ fun createConfiguredWebView(
             builtInZoomControls = true
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {

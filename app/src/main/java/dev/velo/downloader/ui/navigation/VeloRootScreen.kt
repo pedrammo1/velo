@@ -177,7 +177,7 @@ fun VeloRootScreen(
     ) { innerPadding ->
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 4,
+            beyondViewportPageCount = 1,
             userScrollEnabled = !isBrowserActive,
             modifier = Modifier
                 .fillMaxSize()

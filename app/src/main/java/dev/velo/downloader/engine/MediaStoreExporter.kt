@@ -26,8 +26,10 @@ object MediaStoreExporter {
         autoCategorize: Boolean,
         baseFolder: String = "Velo",
         customTreeUri: String? = null
-    ): String? = withContext(Dispatchers.IO) {
-        if (!sourceFile.exists()) return@withContext null
+    ): String = withContext(Dispatchers.IO) {
+        if (!sourceFile.exists()) {
+            throw java.io.IOException("Downloaded temporary file missing before export")
+        }
         val resolvedMime = mimeType?.substringBefore(';')?.trim()?.ifBlank { null }
             ?: "application/octet-stream"
 
@@ -62,7 +64,7 @@ object MediaStoreExporter {
 
             val resolver = context.contentResolver
             val uri: Uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: return@withContext null
+                ?: throw java.io.IOException("MediaStore refused file creation in Downloads/$subFolder")
 
             try {
                 resolver.openOutputStream(uri)?.use { out ->
@@ -74,7 +76,10 @@ object MediaStoreExporter {
                 val doneValues = ContentValues().apply {
                     put(MediaStore.Downloads.IS_PENDING, 0)
                 }
-                resolver.update(uri, doneValues, null, null)
+                val updated = resolver.update(uri, doneValues, null, null)
+                if (updated <= 0) {
+                    throw java.io.IOException("Failed to finalize exported MediaStore entry")
+                }
                 sourceFile.delete()
                 uri.toString()
             } catch (e: Exception) {

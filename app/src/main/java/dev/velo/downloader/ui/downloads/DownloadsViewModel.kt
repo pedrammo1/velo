@@ -344,7 +344,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                 extensions.toggleExtension(ExtensionIds.YT_DLP, true)
             }
             val proxyUrl = uiState.value.settings.buildProxyUriOrNull()
-            extensions.ytDlp.extractMediaInfo(app, cleanUrl, proxyUrl = proxyUrl)
+            extensions.ytDlp.extractMediaInfo(
+                context = app,
+                url = cleanUrl,
+                proxyUrl = proxyUrl,
+                referer = current.referer.ifBlank { null },
+                userAgent = current.userAgent.ifBlank { null },
+                cookie = current.cookie.ifBlank { null }
+            )
                 .onSuccess { info ->
                     _addDraft.value = _addDraft.value.copy(
                         isExtractingYtDlp = false,
@@ -387,6 +394,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     audioOnly = preset.audioOnly,
                     extHint = preset.extHint,
                     thumbnailUrl = ytInfo.thumbnailUrl,
+                    referer = draft.referer,
+                    userAgent = draft.userAgent,
+                    cookie = draft.cookie,
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
@@ -403,6 +413,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     audioOnly = defaultPreset.audioOnly,
                     extHint = defaultPreset.extHint,
                     thumbnailUrl = null,
+                    referer = draft.referer,
+                    userAgent = draft.userAgent,
+                    cookie = draft.cookie,
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
@@ -528,8 +541,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         val sanitized = FileCategoryResolver.sanitizeFileName(newName)
         if (sanitized.isBlank()) return
         viewModelScope.launch {
-            FileActionHelper.renameFile(context, item.download.outputUri, sanitized)
-            repo.updateFileName(item.download.id, sanitized)
+            val renamed = FileActionHelper.renameFile(context, item.download.outputUri, sanitized)
+            if (renamed) {
+                repo.updateFileName(item.download.id, sanitized)
+            }
         }
     }
 }

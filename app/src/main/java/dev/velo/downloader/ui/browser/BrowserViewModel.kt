@@ -251,33 +251,31 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeTab(tabId: String) {
         val current = tabsFlow.value
-        val closingTab = current.firstOrNull { it.id == tabId }
         closedTabIdsFlow.value = closedTabIdsFlow.value + tabId
-        val remaining = if (current.size <= 1) {
+        if (current.size <= 1) {
             val fresh = BrowserTab()
             tabsFlow.value = listOf(fresh)
             activeTabIdFlow.value = fresh.id
             tabGridOpenFlow.value = false
-            listOf(fresh)
-        } else {
-            val index = current.indexOfFirst { it.id == tabId }
-            val nextRemaining = current.filterNot { it.id == tabId }
-            tabsFlow.value = nextRemaining
-            if (activeTabIdFlow.value == tabId) {
-                val nextIdx = (index - 1).coerceIn(0, nextRemaining.lastIndex)
-                activeTabIdFlow.value = nextRemaining[nextIdx].id
-            }
-            nextRemaining
+            return
         }
-
-        if (closingTab?.isPrivate == true && remaining.none { it.isPrivate }) {
-            clearPrivateProfileData()
+        val index = current.indexOfFirst { it.id == tabId }
+        val remaining = current.filterNot { it.id == tabId }
+        tabsFlow.value = remaining
+        if (activeTabIdFlow.value == tabId) {
+            val nextIdx = (index - 1).coerceIn(0, remaining.lastIndex)
+            activeTabIdFlow.value = remaining[nextIdx].id
         }
     }
 
     fun markTabsDisposed(ids: List<String>) {
         if (ids.isNotEmpty()) {
             closedTabIdsFlow.value = closedTabIdsFlow.value.filterNot { it in ids }
+            // Delete private profile only AFTER BrowserScreen has called WebView.destroy() on closed tabs
+            if (tabsFlow.value.none { it.isPrivate }) {
+                clearPrivateProfileData()
+                clearSniffed()
+            }
         }
     }
 

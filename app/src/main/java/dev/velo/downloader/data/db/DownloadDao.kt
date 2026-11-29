@@ -73,7 +73,7 @@ interface DownloadDao {
 
     @Query(
         "UPDATE downloads SET url = :newUrl, referer = :referer, cookie = :cookie, " +
-            "errorMessage = null, status = :status WHERE id = :id"
+            "etag = null, lastModified = null, errorMessage = null, status = :status WHERE id = :id"
     )
     suspend fun updateLinkAndStatus(
         id: Long,
@@ -109,6 +109,12 @@ interface DownloadDao {
 
     @Query("DELETE FROM segments WHERE downloadId = :downloadId")
     suspend fun deleteSegmentsForDownload(downloadId: Long)
+
+    @Transaction
+    suspend fun replaceSegments(downloadId: Long, segments: List<SegmentEntity>) {
+        deleteSegmentsForDownload(downloadId)
+        insertSegments(segments)
+    }
 
     @Query(
         "UPDATE segments SET downloadedBytes = :downloadedBytes, isCompleted = :isCompleted " +

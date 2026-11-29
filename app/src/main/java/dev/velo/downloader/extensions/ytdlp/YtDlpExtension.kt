@@ -43,6 +43,10 @@ class YtDlpExtension {
         fun isLikelyMediaSiteUrl(url: String): Boolean {
             val lower = url.lowercase(Locale.US)
             if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+            val pathNoQuery = lower.substringBefore('?').substringBefore('#')
+            if (pathNoQuery.endsWith(".m3u8") || pathNoQuery.endsWith(".mpd")) {
+                return true
+            }
             val host = lower.substringAfter("://").substringBefore('/').substringBefore(':')
             return MEDIA_HOST_HINTS.any { hint ->
                 host == hint || host.endsWith(".$hint")
@@ -141,18 +145,20 @@ class YtDlpExtension {
     suspend fun extractMediaInfo(
         context: Context,
         url: String,
-        proxyUrl: String? = null
+        proxyUrl: String? = null,
+        referer: String? = null,
+        userAgent: String? = null,
+        cookie: String? = null
     ): Result<ExtractedMediaInfo> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInitialized(context).getOrThrow()
-            val info = if (!proxyUrl.isNullOrBlank()) {
-                val request = YoutubeDLRequest(url).apply {
-                    addOption("--proxy", proxyUrl)
-                }
-                YoutubeDL.getInstance().getInfo(request)
-            } else {
-                YoutubeDL.getInstance().getInfo(url)
+            val request = YoutubeDLRequest(url).apply {
+                if (!proxyUrl.isNullOrBlank()) addOption("--proxy", proxyUrl)
+                if (!referer.isNullOrBlank()) addOption("--referer", referer)
+                if (!userAgent.isNullOrBlank()) addOption("--user-agent", userAgent)
+                if (!cookie.isNullOrBlank()) addOption("--add-header", "Cookie: $cookie")
             }
+            val info = YoutubeDL.getInstance().getInfo(request)
             val title = info.title?.ifBlank { null } ?: "Velo Media"
             val duration = info.duration.toLong().coerceAtLeast(0L)
             ExtractedMediaInfo(
@@ -175,6 +181,10 @@ class YtDlpExtension {
         outputBaseName: String,
         processId: String,
         proxyUrl: String? = null,
+        referer: String? = null,
+        userAgent: String? = null,
+        cookie: String? = null,
+        rateLimitBytesPerSec: Long = 0L,
         onProgress: (progressPercent: Float, etaSeconds: Long, line: String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -187,8 +197,21 @@ class YtDlpExtension {
             request.addOption("--no-mtime")
             request.addOption("--no-playlist")
             request.addOption("--newline")
+            request.addOption("--continue")
             if (!proxyUrl.isNullOrBlank()) {
                 request.addOption("--proxy", proxyUrl)
+            }
+            if (!referer.isNullOrBlank()) {
+                request.addOption("--referer", referer)
+            }
+            if (!userAgent.isNullOrBlank()) {
+                request.addOption("--user-agent", userAgent)
+            }
+            if (!cookie.isNullOrBlank()) {
+                request.addOption("--add-header", "Cookie: $cookie")
+            }
+            if (rateLimitBytesPerSec > 0L) {
+                request.addOption("--limit-rate", "${rateLimitBytesPerSec}")
             }
             if (audioOnly) {
                 request.addOption("-x")

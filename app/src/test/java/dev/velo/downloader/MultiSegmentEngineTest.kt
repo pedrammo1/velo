@@ -4,9 +4,11 @@ import dev.velo.downloader.data.db.FileCategory
 import dev.velo.downloader.data.db.SegmentEntity
 import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.MultiSegmentDownloadEngine
+import dev.velo.downloader.engine.OriginSecurityTag
 import dev.velo.downloader.engine.RangeNotHonoredException
 import dev.velo.downloader.engine.RangeValidationException
 import dev.velo.downloader.engine.SpeedLimiter
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -517,6 +519,99 @@ class MultiSegmentEngineTest {
 
             assertEquals(payload.size.toLong(), finalBytes)
             assertArrayEquals(payload, partFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun mismatchedContentRangeTotalFailsInsteadOfWriting() = runTest {
+        val payload = ByteArray(1_200_000) { (it % 173).toByte() }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val slice = payload.copyOfRange(0, 1000)
+                return MockResponse()
+                    .setResponseCode(206)
+                    .addHeader("Content-Range", "bytes 0-999/999999")
+                    .addHeader("Content-Length", slice.size.toString())
+                    .setBody(Buffer().write(slice))
+            }
+        }
+        server.start()
+
+        try {
+            val engine = MultiSegmentDownloadEngine(OkHttpClient())
+            val seg = SegmentEntity(
+                downloadId = 35L,
+                segmentIndex = 0,
+                startByte = 0L,
+                endByte = payload.size - 1L,
+                downloadedBytes = 0L,
+                isCompleted = false
+            )
+            val partFile = File.createTempFile("velo_badtotal_", ".part").apply { deleteOnExit() }
+            try {
+                engine.download(
+                    url = server.url("/bad-total.bin").toString(),
+                    partFile = partFile,
+                    totalBytes = payload.size.toLong(),
+                    segments = listOf(seg)
+                ) {}
+                fail("Expected RangeValidationException when Content-Range total disagrees")
+            } catch (_: RangeValidationException) {
+                // expected
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun redirectSecurityInterceptorStripsCookiesOnDowngradeAndCrossHost() {
+        val httpsOrigin = OriginSecurityTag("https", "files.example.com", 443)
+        assertFalse(
+            VeloApp.shouldStripSensitiveHeaders(
+                httpsOrigin,
+                "https://files.example.com/archive.zip".toHttpUrl()
+            )
+        )
+        assertTrue(
+            "HTTPS -> HTTP downgrade on same host must strip cookies",
+            VeloApp.shouldStripSensitiveHeaders(
+                httpsOrigin,
+                "http://files.example.com/archive.zip".toHttpUrl()
+            )
+        )
+        assertTrue(
+            "Cross-host redirect must strip cookies",
+            VeloApp.shouldStripSensitiveHeaders(
+                httpsOrigin,
+                "https://cdn.otherdomain.net/archive.zip".toHttpUrl()
+            )
+        )
+
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
+        server.start()
+        try {
+            val client = OkHttpClient.Builder()
+                .addNetworkInterceptor(VeloApp.createRedirectSecurityInterceptor())
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url(server.url("/downgrade.bin"))
+                .header("Cookie", "session=secret123")
+                .header("Authorization", "Bearer topsecret")
+                .tag(
+                    OriginSecurityTag::class.java,
+                    OriginSecurityTag("https", server.hostName, server.port)
+                )
+                .get()
+                .build()
+            client.newCall(req).execute().use { assertEquals(200, it.code) }
+            val recorded = server.takeRequest()
+            assertEquals(null, recorded.getHeader("Cookie"))
+            assertEquals(null, recorded.getHeader("Authorization"))
         } finally {
             server.shutdown()
         }

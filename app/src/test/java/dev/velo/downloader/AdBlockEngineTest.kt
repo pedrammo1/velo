@@ -1,12 +1,17 @@
 package dev.velo.downloader
 
+import android.content.ContextWrapper
 import dev.velo.downloader.extensions.adblock.AdBlockEngine
+import dev.velo.downloader.extensions.adblock.AdBlockExtension
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
 
 class AdBlockEngineTest {
 
@@ -94,5 +99,60 @@ class AdBlockEngineTest {
             )
         )
         assertNull(engine.buildCosmeticInjectionScript("www.allowed.example.com"))
+    }
+
+    @Test
+    fun adBlockExtensionPreservesThirdPartyDomainRulesAndSameSiteSubdomains() = runTest {
+        val tempFiles = createTempDirectory("velo_adblock_ext_").toFile()
+        val testContext = object : ContextWrapper(null) {
+            override fun getFilesDir(): File = tempFiles
+        }
+        try {
+            val cacheDir = File(tempFiles, "adblock").apply { mkdirs() }
+            File(cacheDir, "adguard_dns.txt").writeText(
+                listOf(
+                    "||sameorigin.example^\$third-party",
+                    "||scoped.banner.test^\$domain=portal.co.uk"
+                ).joinToString("\n")
+            )
+
+            val extension = AdBlockExtension()
+            val ruleCount = extension.loadCachedLists(testContext, setOf("adguard_dns"))
+            assertTrue(ruleCount > 0)
+
+            // Same registrable eTLD+1 subdomain must NOT be treated as third-party
+            assertFalse(
+                extension.shouldBlock(
+                    "https://cdn.sameorigin.example/bundle.js",
+                    "m.sameorigin.example",
+                    enabled = true
+                )
+            )
+            // Cross-site request MUST be blocked by $third-party surviving loadCachedLists()
+            assertTrue(
+                extension.shouldBlock(
+                    "https://sameorigin.example/tracker.js",
+                    "other-site.org",
+                    enabled = true
+                )
+            )
+            // Domain-scoped rule surviving loadCachedLists()
+            assertTrue(
+                extension.shouldBlock(
+                    "https://scoped.banner.test/ad.js",
+                    "news.portal.co.uk",
+                    enabled = true
+                )
+            )
+            assertFalse(
+                extension.shouldBlock(
+                    "https://scoped.banner.test/ad.js",
+                    "unrelated.org",
+                    enabled = true
+                )
+            )
+        } finally {
+            tempFiles.deleteRecursively()
+        }
     }
 }

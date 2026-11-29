@@ -1,6 +1,8 @@
 package dev.velo.downloader.extensions
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import dev.velo.downloader.data.db.ExtensionEntity
 import dev.velo.downloader.data.prefs.DEFAULT_ADBLOCK_LIST_IDS
 import dev.velo.downloader.data.repo.DownloadRepository
@@ -26,12 +28,15 @@ class ExtensionRegistry(
     private val repository: DownloadRepository,
     private val okHttpClient: OkHttpClient,
     val ytDlp: YtDlpExtension = YtDlpExtension(),
-    val adBlock: AdBlockExtension = AdBlockExtension(),
+    val adBlock: AdBlockExtension = AdBlockExtension()
+) {
+    @Volatile
+    private var adBlockEnabled = true
+
     val mediaSniffer: MediaSnifferExtension = MediaSnifferExtension(
         okHttpClient = okHttpClient,
-        adBlockCheck = { url, pageHost -> adBlock.shouldBlock(url, pageHost, enabled = true) }
+        adBlockCheck = { url, pageHost -> adBlock.shouldBlock(url, pageHost, enabled = adBlockEnabled) }
     )
-) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val toggleMutex = Mutex()
     private val busyMap = MutableStateFlow<Map<String, Boolean>>(emptyMap())
@@ -138,6 +143,13 @@ class ExtensionRegistry(
                         repository.upsertExtension(current.copy(ruleCount = count))
                     }
                 }
+        }
+
+        scope.launch {
+            repository.extensionsFlow.collect { list ->
+                val state = list.firstOrNull { it.descriptor.id == ExtensionIds.ADBLOCK }
+                adBlockEnabled = state?.entity?.enabled ?: true
+            }
         }
     }
 
@@ -250,9 +262,18 @@ class ExtensionRegistry(
             .forEach { ext ->
                 when (ext.id) {
                     ExtensionIds.ADBLOCK -> updateExtensionOnline(ext.id)
-                    ExtensionIds.YT_DLP -> if (!settings.wifiOnly) updateExtensionOnline(ext.id)
+                    ExtensionIds.YT_DLP -> if (!settings.wifiOnly || isOnWifi()) updateExtensionOnline(ext.id)
                 }
             }
+    }
+
+    private fun isOnWifi(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun setBusy(id: String, busy: Boolean, message: String?) {

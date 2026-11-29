@@ -93,6 +93,8 @@ class AdBlockExtension(
     ): Int = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, CACHE_DIR)
         val mergedBlocked = HashSet<String>(32768)
+        val mergedThirdPartyBlocked = HashSet<String>(8192)
+        val mergedDomainScopedBlocked = HashMap<String, MutableSet<String>>()
         val mergedExceptions = HashSet<String>(512)
         val mergedGenericCss = LinkedHashSet<String>()
         val mergedDomainCss = HashMap<String, MutableSet<String>>()
@@ -101,8 +103,12 @@ class AdBlockExtension(
             val file = File(dir, "${source.id}.txt")
             if (file.exists()) {
                 runCatching {
-                    val parsed = AdBlockEngine.parseFilterList(file.readText())
+                    val parsed = file.useLines { lines -> AdBlockEngine.parseFilterList(lines) }
                     mergedBlocked.addAll(parsed.blockedHosts)
+                    mergedThirdPartyBlocked.addAll(parsed.thirdPartyBlockedHosts)
+                    parsed.domainScopedBlockedHosts.forEach { (pageHost, targets) ->
+                        mergedDomainScopedBlocked.getOrPut(pageHost) { HashSet() }.addAll(targets)
+                    }
                     mergedExceptions.addAll(parsed.exceptionHosts)
                     mergedGenericCss.addAll(parsed.genericCosmeticSelectors)
                     parsed.domainCosmeticSelectors.forEach { (domain, rules) ->
@@ -115,6 +121,8 @@ class AdBlockExtension(
         engine.applyParsedRules(
             ParsedFilterList(
                 blockedHosts = mergedBlocked,
+                thirdPartyBlockedHosts = mergedThirdPartyBlocked,
+                domainScopedBlockedHosts = mergedDomainScopedBlocked,
                 exceptionHosts = mergedExceptions,
                 genericCosmeticSelectors = mergedGenericCss,
                 domainCosmeticSelectors = mergedDomainCss

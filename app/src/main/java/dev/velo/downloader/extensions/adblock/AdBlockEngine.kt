@@ -94,9 +94,9 @@ class AdBlockEngine {
             return true
         }
 
-        val isThirdParty = normalizedPageHost.isNotEmpty() &&
-            requestHost != normalizedPageHost &&
-            !requestHost.endsWith(".$normalizedPageHost")
+        val pageRoot = registrableDomain(normalizedPageHost)
+        val reqRoot = registrableDomain(normalizeHost(requestHost))
+        val isThirdParty = pageRoot.isNotEmpty() && reqRoot != pageRoot
 
         if (isThirdParty && matchesHostOrParent(requestHost, thirdPartyBlockedHostsRef.get())) {
             blockedCounter.incrementAndGet()
@@ -197,8 +197,28 @@ class AdBlockEngine {
         private const val MAX_GENERIC_COSMETIC_SELECTORS = 600
         private const val MAX_DOMAIN_COSMETIC_DOMAINS = 2000
 
+        private val TWO_LABEL_SUFFIXES = setOf(
+            "co.uk", "org.uk", "ac.uk", "gov.uk",
+            "com.au", "net.au", "org.au",
+            "co.jp", "ne.jp", "or.jp",
+            "co.ir", "ac.ir", "org.ir", "net.ir", "gov.ir",
+            "com.br", "com.tr", "co.in", "com.cn"
+        )
+
         fun normalizeHost(host: String?): String =
             host?.trim()?.lowercase(Locale.US)?.removePrefix("www.").orEmpty()
+
+        fun registrableDomain(normalizedHost: String): String {
+            if (normalizedHost.isEmpty()) return ""
+            val parts = normalizedHost.split('.').filter { it.isNotEmpty() }
+            if (parts.size <= 2) return normalizedHost
+            val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+            return if (lastTwo in TWO_LABEL_SUFFIXES && parts.size >= 3) {
+                "${parts[parts.size - 3]}.$lastTwo"
+            } else {
+                lastTwo
+            }
+        }
 
         fun extractHost(url: String): String? =
             runCatching { URI(url).host?.lowercase(Locale.US) }.getOrNull()
@@ -206,7 +226,10 @@ class AdBlockEngine {
         fun parseHostsOrAdGuardList(rawText: String): Set<String> =
             parseFilterList(rawText).blockedHosts
 
-        fun parseFilterList(rawText: String): ParsedFilterList {
+        fun parseFilterList(rawText: String): ParsedFilterList =
+            parseFilterList(rawText.lineSequence())
+
+        fun parseFilterList(lines: Sequence<String>): ParsedFilterList {
             val blocked = HashSet<String>(16384)
             val thirdPartyBlocked = HashSet<String>(4096)
             val domainScopedBlocked = HashMap<String, MutableSet<String>>()
@@ -214,7 +237,7 @@ class AdBlockEngine {
             val genericCosmetic = LinkedHashSet<String>()
             val domainCosmetic = HashMap<String, MutableSet<String>>()
 
-            rawText.lineSequence().forEach { rawLine ->
+            lines.forEach { rawLine ->
                 val line = rawLine.trim()
                 if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) {
                     return@forEach

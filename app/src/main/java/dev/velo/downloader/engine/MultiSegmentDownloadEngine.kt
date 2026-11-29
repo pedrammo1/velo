@@ -5,6 +5,7 @@ import dev.velo.downloader.data.db.SegmentEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,7 +24,11 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.coroutines.coroutineContext
 
-data class OriginHostTag(val originHost: String)
+data class OriginSecurityTag(
+    val originScheme: String,
+    val originHost: String,
+    val originPort: Int
+)
 
 class RangeValidationException(message: String) : IOException(message)
 
@@ -111,7 +116,7 @@ class MultiSegmentDownloadEngine(
         private const val MAX_RETRIES = 6
         private val NON_RETRYABLE_HTTP_CODES = setOf(400, 401, 403, 404, 410, 416, 451)
         private val CONTENT_RANGE_REGEX =
-            Regex("""bytes\s+(\d+)-(\d+|\*)/(?:\d+|\*)""", RegexOption.IGNORE_CASE)
+            Regex("""bytes\s+(\d+)-(\d+|\*)/(\d+|\*)""", RegexOption.IGNORE_CASE)
         private const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     }
@@ -436,6 +441,7 @@ class MultiSegmentDownloadEngine(
                                         url = url,
                                         segment = seg,
                                         totalSegmentCount = segments.size,
+                                        expectedTotalBytes = totalBytes,
                                         poolLock = poolLock,
                                         tracker = tracker,
                                         referer = referer,
@@ -457,6 +463,46 @@ class MultiSegmentDownloadEngine(
                         jobs.awaitAll()
                     } finally {
                         monitorJob.cancel()
+                        withContext(NonCancellable) {
+                            val (sum, snaps, lSnaps) = synchronized(poolLock) {
+                                val sList = mutableSegments.map { s ->
+                                    SegmentSnapshot(
+                                        segmentIndex = s.segmentIndex,
+                                        startByte = s.startByte,
+                                        endByte = s.endByte,
+                                        downloadedBytes = s.downloadedBytes,
+                                        isCompleted = s.isCompleted
+                                    )
+                                }
+                                val lList = trackers.map { t ->
+                                    val seg = t.currentSegment
+                                    ConnectionLaneSnapshot(
+                                        laneIndex = t.laneIndex,
+                                        startByte = seg?.startByte ?: 0L,
+                                        endByte = seg?.endByte ?: -1L,
+                                        downloadedBytes = seg?.downloadedBytes ?: 0L,
+                                        speedBytesPerSec = 0L,
+                                        state = t.state,
+                                        errorHint = t.errorHint
+                                    )
+                                }
+                                Triple(mutableSegments.sumOf { it.downloadedBytes }, sList, lList)
+                            }
+                            if (sum > 0L) {
+                                runCatching {
+                                    onProgress(
+                                        EngineProgress(
+                                            downloadedBytes = sum,
+                                            totalBytes = totalBytes,
+                                            speedBytesPerSec = 0L,
+                                            etaSeconds = -1L,
+                                            segments = snaps,
+                                            lanes = lListOrEmpty(lSnaps)
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -532,10 +578,13 @@ class MultiSegmentDownloadEngine(
         )
     }
 
+    private fun lListOrEmpty(list: List<ConnectionLaneSnapshot>): List<ConnectionLaneSnapshot> = list
+
     private suspend fun downloadSegmentWithRetry(
         url: String,
         segment: MutableSegment,
         totalSegmentCount: Int,
+        expectedTotalBytes: Long,
         poolLock: Any,
         tracker: LaneTracker,
         referer: String?,
@@ -595,10 +644,13 @@ class MultiSegmentDownloadEngine(
                                         ?: throw RangeValidationException(
                                             "Missing or invalid Content-Range header for $startOffset-$targetEnd"
                                         )
-                                    val (respStart, respEnd) = parsedRange
-                                    if (respStart != startOffset || (respEnd != null && respEnd < startOffset)) {
+                                    val (respStart, respEnd, respTotal) = parsedRange
+                                    if (respStart != startOffset ||
+                                        (respEnd != null && (respEnd < startOffset || (targetEnd >= 0L && respEnd > targetEnd))) ||
+                                        (respTotal != null && expectedTotalBytes > 0L && respTotal != expectedTotalBytes)
+                                    ) {
                                         throw RangeValidationException(
-                                            "Mismatched Content-Range: expected start $startOffset, got $respStart-$respEnd"
+                                            "Mismatched Content-Range: expected $startOffset-$targetEnd/$expectedTotalBytes, got $respStart-$respEnd/$respTotal"
                                         )
                                     }
                                 }
@@ -735,12 +787,13 @@ class MultiSegmentDownloadEngine(
         val retryable: Boolean = true
     ) : IOException("HTTP $code")
 
-    private fun parseContentRange(header: String?): Pair<Long, Long?>? {
+    private fun parseContentRange(header: String?): Triple<Long, Long?, Long?>? {
         if (header.isNullOrBlank()) return null
         val match = CONTENT_RANGE_REGEX.find(header.trim()) ?: return null
         val start = match.groupValues[1].toLongOrNull() ?: return null
         val end = match.groupValues[2].toLongOrNull()
-        return start to end
+        val total = match.groupValues[3].toLongOrNull()
+        return Triple(start, end, total)
     }
 
     private fun parseRetryAfterSeconds(header: String?): Long? {
@@ -769,8 +822,11 @@ class MultiSegmentDownloadEngine(
         if (!referer.isNullOrBlank()) builder.header("Referer", referer)
         if (!cookie.isNullOrBlank()) {
             builder.header("Cookie", cookie)
-            url.toHttpUrlOrNull()?.host?.let { host ->
-                builder.tag(OriginHostTag::class.java, OriginHostTag(host))
+            url.toHttpUrlOrNull()?.let { parsed ->
+                builder.tag(
+                    OriginSecurityTag::class.java,
+                    OriginSecurityTag(parsed.scheme, parsed.host, parsed.port)
+                )
             }
         }
         return builder

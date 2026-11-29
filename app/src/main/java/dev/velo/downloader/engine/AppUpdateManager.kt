@@ -4,13 +4,17 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -166,15 +170,30 @@ object AppUpdateManager {
         context: Context,
         client: OkHttpClient,
         release: AppReleaseInfo,
+        requireDigest: Boolean = true,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val expectedSha = release.apkAsset.sha256Digest?.trim()?.takeIf { it.isNotEmpty() }
+            if (requireDigest && expectedSha == null) {
+                throw SecurityException("Release asset is missing required SHA-256 digest")
+            }
+
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             updatesDir.listFiles()?.forEach { old ->
                 if (old.isFile && old.name != release.apkAsset.name) old.delete()
             }
 
             val destFile = File(updatesDir, FileCategoryResolver.sanitizeFileName(release.apkAsset.name))
+            if (destFile.exists() && expectedSha != null) {
+                val cachedSha = computeFileSha256(destFile)
+                if (cachedSha.equals(expectedSha, ignoreCase = true)) {
+                    onProgress(destFile.length(), destFile.length())
+                    return@runCatching destFile
+                }
+                destFile.delete()
+            }
+
             val tempFile = File(updatesDir, "${destFile.name}.tmp")
 
             val request = Request.Builder()
@@ -197,6 +216,7 @@ object AppUpdateManager {
                     FileOutputStream(tempFile).use { out ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            coroutineContext.ensureActive()
                             val read = input.read(buf)
                             if (read <= 0) break
                             out.write(buf, 0, read)
@@ -212,7 +232,6 @@ object AppUpdateManager {
                 }
             }
 
-            val expectedSha = release.apkAsset.sha256Digest?.trim()?.takeIf { it.isNotEmpty() }
             if (expectedSha != null) {
                 val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actualSha.equals(expectedSha, ignoreCase = true)) {
@@ -230,9 +249,32 @@ object AppUpdateManager {
         }
     }
 
+    private fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     fun installApk(context: Context, apkFile: File): Boolean {
         if (!apkFile.exists()) {
             Toast.makeText(context, "Update file not found", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        if (!verifyApkSignatureMatchesInstalled(context, apkFile)) {
+            apkFile.delete()
+            Toast.makeText(
+                context,
+                "Update signature does not match installed app",
+                Toast.LENGTH_LONG
+            ).show()
             return false
         }
 
@@ -271,4 +313,57 @@ object AppUpdateManager {
             true
         }.getOrDefault(false)
     }
+
+    private fun verifyApkSignatureMatchesInstalled(context: Context, apkFile: File): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val installedCerts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                )
+                extractSignersSha256(info)
+            } else {
+                @Suppress("DEPRECATION")
+                val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                extractLegacySignersSha256(info)
+            }
+            if (installedCerts.isEmpty()) return false
+
+            val archiveCerts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val archiveInfo = pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                ) ?: return false
+                extractSignersSha256(archiveInfo)
+            } else {
+                @Suppress("DEPRECATION")
+                val archiveInfo = pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.GET_SIGNATURES
+                ) ?: return false
+                extractLegacySignersSha256(archiveInfo)
+            }
+
+            archiveCerts.any { it in installedCerts }
+        }.getOrDefault(false)
+    }
+
+    private fun extractSignersSha256(info: PackageInfo): Set<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptySet()
+        val signingInfo = info.signingInfo ?: return emptySet()
+        val signers = signingInfo.apkContentsSigners ?: return emptySet()
+        return signers.map { sig -> sha256Hex(sig.toByteArray()) }.toSet()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractLegacySignersSha256(info: PackageInfo): Set<String> {
+        val sigs = info.signatures ?: return emptySet()
+        return sigs.map { sig -> sha256Hex(sig.toByteArray()) }.toSet()
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 }

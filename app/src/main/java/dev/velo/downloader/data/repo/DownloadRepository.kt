@@ -98,8 +98,7 @@ class DownloadRepository(
     suspend fun getSegments(downloadId: Long): List<SegmentEntity> = dao.getSegments(downloadId)
 
     suspend fun replaceSegments(downloadId: Long, segments: List<SegmentEntity>) {
-        dao.deleteSegmentsForDownload(downloadId)
-        dao.insertSegments(segments)
+        dao.replaceSegments(downloadId, segments)
     }
 
     suspend fun updateSegmentProgress(

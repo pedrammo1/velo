@@ -18,6 +18,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.velo.downloader.VeloApp
+import dev.velo.downloader.data.db.DownloadStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 class ScheduledDownloadWorker(
@@ -91,6 +94,17 @@ class ScheduledDownloadWorker(
                 if (id > 0L) {
                     runCatching { setForeground(createForegroundInfo()) }
                     app.coordinator.triggerScheduledDownload(id)
+                    // Keep WorkManager foreground execution alive while scheduled download finishes
+                    withTimeoutOrNull(10 * 60_000L) {
+                        app.repository.downloadsFlow.first { list ->
+                            val st = list.firstOrNull { it.download.id == id }?.download?.status
+                            st == null ||
+                                st == DownloadStatus.COMPLETED ||
+                                st == DownloadStatus.FAILED ||
+                                st == DownloadStatus.PAUSED ||
+                                st == DownloadStatus.CANCELED
+                        }
+                    }
                 }
                 Result.success()
             }

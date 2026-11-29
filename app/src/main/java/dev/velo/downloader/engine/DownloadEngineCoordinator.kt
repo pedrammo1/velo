@@ -226,6 +226,9 @@ class DownloadEngineCoordinator(
         audioOnly: Boolean,
         extHint: String,
         thumbnailUrl: String?,
+        referer: String? = null,
+        userAgent: String? = null,
+        cookie: String? = null,
         priority: Int = 1,
         scheduledAtMillis: Long? = null,
         targetTreeUri: String? = null
@@ -251,6 +254,9 @@ class DownloadEngineCoordinator(
             totalBytes = 10_000L,
             segmentCount = 1,
             supportsRange = false,
+            referer = referer?.takeIf { it.isNotBlank() },
+            userAgent = userAgent?.takeIf { it.isNotBlank() },
+            cookie = cookie?.takeIf { it.isNotBlank() },
             priority = priority.coerceIn(0, 2),
             status = if (isScheduled) DownloadStatus.SCHEDULED else DownloadStatus.QUEUED,
             partFilePath = tempDir.absolutePath,
@@ -480,6 +486,7 @@ class DownloadEngineCoordinator(
 
         var entity = initial
         var segments = repository.getSegments(entity.id)
+        var transferUrl = entity.url
 
         if (segments.isEmpty()) {
             val probe = multiSegmentEngine.probe(
@@ -488,6 +495,7 @@ class DownloadEngineCoordinator(
                 userAgent = entity.userAgent,
                 cookie = entity.cookie
             )
+            transferUrl = probe.finalUrl
             val resolvedName = if (entity.fileName.startsWith("velo_download") ||
                 !entity.fileName.contains('.')
             ) {
@@ -543,6 +551,7 @@ class DownloadEngineCoordinator(
                 if (etagMismatch || modMismatch || sizeMismatch) {
                     throw IllegalStateException("File changed on server — use Refresh Link or redownload")
                 }
+                transferUrl = probe.finalUrl
                 if (probe.serverLatencyMs > 0L) {
                     repository.updateServerValidationMetadata(
                         id = entity.id,
@@ -557,12 +566,15 @@ class DownloadEngineCoordinator(
         val partFile = File(entity.partFilePath)
         partFile.parentFile?.mkdirs()
 
-        // Verify sufficient free internal storage before pre-allocating
+        // Verify sufficient free internal storage (including MediaStore copy headroom when on internal)
         if (entity.totalBytes > 0L) {
             val parentDir = partFile.parentFile ?: context.filesDir
             val availableBytes = runCatching { StatFs(parentDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
             val alreadyAllocated = if (partFile.exists()) partFile.length() else 0L
-            val neededBytes = (entity.totalBytes - alreadyAllocated).coerceAtLeast(0L) + (16L * 1024L * 1024L)
+            val remainingPart = (entity.totalBytes - alreadyAllocated).coerceAtLeast(0L)
+            val isExportingToSaf = !(entity.targetTreeUri ?: currentSettings.customDownloadTreeUri).isNullOrBlank()
+            val exportCopyNeed = if (isExportingToSaf) 0L else entity.totalBytes
+            val neededBytes = remainingPart + exportCopyNeed + (16L * 1024L * 1024L)
             if (availableBytes < neededBytes) {
                 throw IOException(
                     "Insufficient storage: need ${Formatters.formatBytes(neededBytes)}, " +
@@ -576,7 +588,7 @@ class DownloadEngineCoordinator(
         var finalReportedBytes = entity.downloadedBytes
 
         multiSegmentEngine.download(
-            url = entity.url,
+            url = transferUrl,
             partFile = partFile,
             totalBytes = entity.totalBytes,
             segments = segments,
@@ -702,7 +714,11 @@ class DownloadEngineCoordinator(
             outputDir = tempDir,
             outputBaseName = baseName,
             processId = ytDlpProcessId(entity.id),
-            proxyUrl = proxyUrl
+            proxyUrl = proxyUrl,
+            referer = entity.referer,
+            userAgent = entity.userAgent,
+            cookie = entity.cookie,
+            rateLimitBytesPerSec = speedLimiter.limitBytesPerSec
         ) { progressPercent, etaSeconds, line ->
             val now = System.currentTimeMillis()
             if (now - lastProgressEmit > 400L) {
@@ -785,13 +801,19 @@ class DownloadEngineCoordinator(
         _liveLanes.value = _liveLanes.value - downloadId
     }
 
+    fun pauseAllForTimeout() {
+        scope.launch {
+            suspendActiveForNetworkConstraint("Paused after system background time limit — tap Resume")
+        }
+    }
+
     private fun isOnUnmeteredWifi(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun syncForegroundService() {

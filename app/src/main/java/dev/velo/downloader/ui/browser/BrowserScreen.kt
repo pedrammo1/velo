@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -181,11 +182,23 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(isActive, activeTab.id, webViews.size) {
+        webViews.forEach { (tabId, wv) ->
+            if (isActive && tabId == activeTab.id) {
+                wv.onResume()
+                wv.resumeTimers()
+            } else {
+                wv.onPause()
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             fullscreenVideoCallback?.onCustomViewHidden()
             webViews.values.forEach { wv ->
                 wv.stopLoading()
+                wv.onPause()
                 wv.destroy()
             }
             webViews.clear()
@@ -983,6 +996,7 @@ fun BrowserScreen(
             onClearBrowsingData = {
                 currentWebView.clearCache(true)
                 CookieManager.getInstance().removeAllCookies(null)
+                WebStorage.getInstance().deleteAllData()
                 viewModel.clearPrivateProfileData()
                 viewModel.clearHistory()
             },
