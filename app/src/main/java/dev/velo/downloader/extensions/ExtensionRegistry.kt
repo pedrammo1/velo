@@ -146,9 +146,8 @@ class ExtensionRegistry(
         }
 
         scope.launch {
-            repository.extensionsFlow.collect { list ->
-                val state = list.firstOrNull { it.descriptor.id == ExtensionIds.ADBLOCK }
-                adBlockEnabled = state?.entity?.enabled ?: true
+            repository.extensionsFlow.collect { entities ->
+                adBlockEnabled = entities.firstOrNull { it.id == ExtensionIds.ADBLOCK }?.enabled ?: true
             }
         }
     }
