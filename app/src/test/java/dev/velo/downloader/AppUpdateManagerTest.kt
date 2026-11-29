@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
 
 class AppUpdateManagerTest {
 
@@ -61,18 +62,18 @@ class AppUpdateManagerTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write("tampered-bytes".toByteArray())))
         server.start()
 
-        val tempCache = createTempDir("velo_upd_cache_")
+        val tempCache = createTempDirectory("velo_upd_cache_").toFile()
         val testContext = object : ContextWrapper(null) {
             override fun getCacheDir(): File = tempCache
         }
 
         try {
             val validRelease = AppReleaseInfo(
-                tagName = "v3.1.0",
-                versionName = "3.1.0",
+                tagName = "v3.2.0",
+                versionName = "3.2.0",
                 releaseNotes = "",
                 apkAsset = ReleaseAssetInfo(
-                    name = "Velo-v3.1.0-arm64-v8a-release.apk",
+                    name = "Velo-v3.2.0-arm64-v8a-release.apk",
                     downloadUrl = server.url("/valid.apk").toString(),
                     sizeBytes = apkPayload.size.toLong(),
                     sha256Digest = expectedSha256
@@ -85,9 +86,23 @@ class AppUpdateManagerTest {
             ) { _, _ -> }.getOrThrow()
             assertTrue(downloaded.exists())
             assertEquals(apkPayload.size.toLong(), downloaded.length())
+            assertEquals(1, server.requestCount)
 
+            // Reusing already-verified cached APK avoids redundant HTTP request
+            val cachedReuse = AppUpdateManager.downloadUpdateApk(
+                context = testContext,
+                client = OkHttpClient(),
+                release = validRelease
+            ) { _, _ -> }.getOrThrow()
+            assertEquals(downloaded.absolutePath, cachedReuse.absolutePath)
+            assertEquals(1, server.requestCount)
+
+            // Downloading a new release asset whose payload mismatches expected SHA-256 fails closed
             val badRelease = validRelease.copy(
+                tagName = "v3.2.1",
+                versionName = "3.2.1",
                 apkAsset = validRelease.apkAsset.copy(
+                    name = "Velo-v3.2.1-arm64-v8a-release.apk",
                     downloadUrl = server.url("/tampered.apk").toString()
                 )
             )
@@ -98,14 +113,6 @@ class AppUpdateManagerTest {
             ) { _, _ -> }
             assertTrue(tamperedResult.isFailure)
             assertTrue(tamperedResult.exceptionOrNull() is SecurityException)
-
-            // Reusing already-verified cached APK avoids redundant download
-            val cachedReuse = AppUpdateManager.downloadUpdateApk(
-                context = testContext,
-                client = OkHttpClient(),
-                release = validRelease
-            ) { _, _ -> }.getOrThrow()
-            assertEquals(downloaded.absolutePath, cachedReuse.absolutePath)
             assertEquals(2, server.requestCount)
 
             // Fail-closed when SHA-256 digest is absent
