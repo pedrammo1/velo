@@ -53,7 +53,8 @@ jobs:
         run: |
           mkdir -p release-apks
           VERSION_TAG="${GITHUB_REF_NAME:-v1.0.0}"
-          if [[ "$VERSION_TAG" == "main" ]]; then VERSION_TAG="v1.0.0"; fi
+          VERSION_TAG="${VERSION_TAG//\//-}"
+          if [[ "$VERSION_TAG" == "main" || "$VERSION_TAG" == *-merge ]]; then VERSION_TAG="v1.0.0"; fi
           for f in app/build/outputs/apk/release/*.apk; do
             base=$(basename "$f")
             case "$base" in
