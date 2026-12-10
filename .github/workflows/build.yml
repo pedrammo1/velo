@@ -24,10 +24,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.11.1
+      - name: Set up Gradle 9.9.4
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.9.4'
 
       - name: Decode Release Keystore
         env:
@@ -53,7 +53,8 @@ jobs:
         run: |
           mkdir -p release-apks
           VERSION_TAG="${GITHUB_REF_NAME:-v1.0.0}"
-          if [[ "$VERSION_TAG" == "main" ]]; then VERSION_TAG="v1.0.0"; fi
+          VERSION_TAG="${VERSION_TAG//\//-}"
+          if [[ "$VERSION_TAG" == "main" || "$VERSION_TAG" == *-merge ]]; then VERSION_TAG="v1.0.0"; fi
           for f in app/build/outputs/apk/release/*.apk; do
             base=$(basename "$f")
             case "$base" in
