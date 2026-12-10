@@ -37,3 +37,18 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: gradle connectedDebugAndroidTest --stacktrace
+
+      - name: Print instrumented test results
+        if: failure()
+        run: |
+          find app/build/outputs/androidTest-results -name '*.xml' -print -exec cat {} \; || true
+
+      - name: Upload instrumented test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          if-no-files-found: ignore
