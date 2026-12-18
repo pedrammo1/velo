@@ -65,10 +65,10 @@ class YtDlpExtension : YtDlpEngine {
     override suspend fun extractMediaInfo(
         context: Context,
         url: String,
-        proxyUrl: String? = null,
-        referer: String? = null,
-        userAgent: String? = null,
-        cookie: String? = null
+        proxyUrl: String?,
+        referer: String?,
+        userAgent: String?,
+        cookie: String?
     ): Result<ExtractedMediaInfo> = withContext(Dispatchers.IO) {
         runCatching {
             ensureInitialized(context).getOrThrow()
@@ -100,11 +100,11 @@ class YtDlpExtension : YtDlpEngine {
         outputDir: File,
         outputBaseName: String,
         processId: String,
-        proxyUrl: String? = null,
-        referer: String? = null,
-        userAgent: String? = null,
-        cookie: String? = null,
-        rateLimitBytesPerSec: Long = 0L,
+        proxyUrl: String?,
+        referer: String?,
+        userAgent: String?,
+        cookie: String?,
+        rateLimitBytesPerSec: Long,
         onProgress: (progressPercent: Float, etaSeconds: Long, line: String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
