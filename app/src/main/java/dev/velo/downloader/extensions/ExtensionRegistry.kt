@@ -3,12 +3,14 @@ package dev.velo.downloader.extensions
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.data.db.ExtensionEntity
 import dev.velo.downloader.data.prefs.DEFAULT_ADBLOCK_LIST_IDS
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.extensions.adblock.AdBlockExtension
 import dev.velo.downloader.extensions.sniffer.MediaSnifferExtension
-import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpEngine
+import dev.velo.downloader.extensions.ytdlp.YtDlpFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +29,7 @@ class ExtensionRegistry(
     private val context: Context,
     private val repository: DownloadRepository,
     private val okHttpClient: OkHttpClient,
-    val ytDlp: YtDlpExtension = YtDlpExtension(),
+    val ytDlp: YtDlpEngine = YtDlpFeature.create(),
     val adBlock: AdBlockExtension = AdBlockExtension()
 ) {
     @Volatile
@@ -67,7 +69,7 @@ class ExtensionRegistry(
             defaultEnabled = true,
             supportsOnlineUpdate = false
         )
-    )
+    ).filter { it.id != ExtensionIds.YT_DLP || BuildConfig.ENABLE_YTDLP }
 
     val extensionsFlow: Flow<List<ExtensionUiState>> = combine(
         repository.extensionsFlow,
@@ -153,6 +155,7 @@ class ExtensionRegistry(
     }
 
     suspend fun isEnabled(id: String): Boolean {
+        if (id == ExtensionIds.YT_DLP && !BuildConfig.ENABLE_YTDLP) return false
         val fromDb = repository.getExtension(id)
         if (fromDb != null) return fromDb.enabled
         return descriptors.firstOrNull { it.id == id }?.defaultEnabled ?: false
@@ -163,6 +166,11 @@ class ExtensionRegistry(
             id = id,
             enabled = enabled
         )
+        if (id == ExtensionIds.YT_DLP && !BuildConfig.ENABLE_YTDLP) {
+            repository.upsertExtension(current.copy(enabled = false))
+            setMessage(id, "yt-dlp is not included in this build")
+            return@withLock
+        }
         if (id == ExtensionIds.YT_DLP && enabled) {
             if (busyMap.value[id] == true) return@withLock
             setBusy(id, true, "Preparing yt-dlp & FFmpeg bundle (first-time setup)...")
@@ -211,6 +219,10 @@ class ExtensionRegistry(
     }
 
     suspend fun updateExtensionOnline(id: String) {
+        if (id == ExtensionIds.YT_DLP && !BuildConfig.ENABLE_YTDLP) {
+            setBusy(id, false, "yt-dlp is not included in this build")
+            return
+        }
         val current = repository.getExtension(id) ?: ExtensionEntity(id = id, enabled = true)
         when (id) {
             ExtensionIds.YT_DLP -> {
@@ -257,7 +269,7 @@ class ExtensionRegistry(
         val settings = repository.settingsFlow.first()
         val now = System.currentTimeMillis()
         val oneDayMillis = 24L * 60L * 60L * 1000L
-        all.filter { it.enabled && it.autoUpdate && (now - it.lastUpdatedMillis) > oneDayMillis }
+        all.filter { it.enabled && it.autoUpdate && (now - it.lastUpdatedMillis) > oneDayMillis && (it.id != ExtensionIds.YT_DLP || BuildConfig.ENABLE_YTDLP) }
             .forEach { ext ->
                 when (ext.id) {
                     ExtensionIds.ADBLOCK -> updateExtensionOnline(ext.id)

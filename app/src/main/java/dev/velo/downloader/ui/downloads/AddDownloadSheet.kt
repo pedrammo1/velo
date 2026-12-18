@@ -1,5 +1,6 @@
 package dev.velo.downloader.ui.downloads
 
+import dev.velo.downloader.BuildConfig
 import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -258,6 +259,7 @@ fun AddDownloadSheet(
                         Text("Inspect File", maxLines = 1)
                     }
 
+                    if (BuildConfig.ENABLE_YTDLP) {
                     Button(
                         onClick = onFetchYtDlp,
                         enabled = draft.url.isNotBlank() && !draft.isExtractingYtDlp,
@@ -283,10 +285,11 @@ fun AddDownloadSheet(
                             maxLines = 1
                         )
                     }
+                    }
                 }
             }
 
-            if (draft.isLikelyMediaSite && !isYtDlpEnabled && draft.ytDlpInfo == null) {
+            if (BuildConfig.ENABLE_YTDLP && draft.isLikelyMediaSite && !isYtDlpEnabled && draft.ytDlpInfo == null) {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = cs.tertiaryContainer)
@@ -617,7 +620,7 @@ fun AddDownloadSheet(
                 val buttonLabel = when {
                     draft.isBatchMode -> "Queue ${parsedBatchUrls.size} Downloads"
                     draft.scheduleDelayMinutes > 0 -> "Schedule Download"
-                    draft.ytDlpInfo != null || (draft.isLikelyMediaSite && isYtDlpEnabled) -> "Download Video (yt-dlp)"
+                    BuildConfig.ENABLE_YTDLP && (draft.ytDlpInfo != null || (draft.isLikelyMediaSite && isYtDlpEnabled)) -> "Download Video (yt-dlp)"
                     else -> "Start Download"
                 }
                 Text(text = buttonLabel, style = MaterialTheme.typography.titleMedium)

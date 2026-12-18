@@ -108,9 +108,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.data.prefs.ThemeMode
 import dev.velo.downloader.engine.FileCategoryResolver
-import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpSupport
 import dev.velo.downloader.ui.common.Formatters
 
 @Composable
@@ -780,7 +781,7 @@ fun BrowserScreen(
                 }
 
                 // Detected Media / yt-dlp FAB anchored cleanly at BottomEnd
-                val isMediaPage = !activeTab.isStartPage && YtDlpExtension.isLikelyMediaSiteUrl(activeTab.url)
+                val isMediaPage = BuildConfig.ENABLE_YTDLP && !activeTab.isStartPage && YtDlpSupport.isLikelyMediaSiteUrl(activeTab.url)
                 val hasSniffed = uiState.sniffedMedia.isNotEmpty()
                 androidx.compose.animation.AnimatedVisibility(
                     visible = (hasSniffed || isMediaPage) && !isSearchFocused && !uiState.isTabGridOpen && fullscreenVideoView == null,

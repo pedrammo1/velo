@@ -776,6 +776,7 @@ fun SettingsScreen(
                         is AppUpdateUiState.Error -> updateState.message
                     }
 
+                    if (BuildConfig.ENABLE_SELF_UPDATER) {
                     M3SettingsItem(
                         icon = Icons.Rounded.SystemUpdate,
                         title = "App Updates",
@@ -829,6 +830,7 @@ fun SettingsScreen(
                     }
 
                     M3SettingsDivider()
+                    }
 
                     M3SettingsItem(
                         icon = Icons.Rounded.Info,

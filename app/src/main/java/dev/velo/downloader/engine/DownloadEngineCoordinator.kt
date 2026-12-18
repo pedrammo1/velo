@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.StatFs
+import dev.velo.downloader.BuildConfig
 import dev.velo.downloader.data.db.DownloadEngineType
 import dev.velo.downloader.data.db.DownloadEntity
 import dev.velo.downloader.data.db.DownloadStatus
@@ -15,7 +16,7 @@ import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
 import dev.velo.downloader.data.repo.DownloadRepository
 import dev.velo.downloader.extensions.ExtensionRegistry
-import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpSupport
 import dev.velo.downloader.extensions.ytdlp.YtDlpProgressParser
 import dev.velo.downloader.service.DownloadForegroundService
 import dev.velo.downloader.service.ScheduledDownloadWorker
@@ -233,6 +234,18 @@ class DownloadEngineCoordinator(
         scheduledAtMillis: Long? = null,
         targetTreeUri: String? = null
     ): Long {
+        if (!BuildConfig.ENABLE_YTDLP) {
+            return enqueueDirectDownload(
+                url = url,
+                customFileName = title,
+                referer = referer,
+                userAgent = userAgent,
+                cookie = cookie,
+                priority = priority,
+                scheduledAtMillis = scheduledAtMillis,
+                targetTreeUri = targetTreeUri
+            )
+        }
         val settings = repository.settingsFlow.first()
         val safeBase = FileCategoryResolver.sanitizeFileName(title)
         val fileName = if (safeBase.endsWith(".$extHint", ignoreCase = true)) {
@@ -688,6 +701,11 @@ class DownloadEngineCoordinator(
     }
 
     private suspend fun runYtDlp(entity: DownloadEntity) {
+        if (!BuildConfig.ENABLE_YTDLP) {
+            throw IllegalStateException(
+                "yt-dlp is not included in this build. Use the full build for media-site downloads."
+            )
+        }
         repository.updateProgress(
             id = entity.id,
             status = DownloadStatus.CONNECTING,
@@ -699,7 +717,7 @@ class DownloadEngineCoordinator(
 
         val parts = entity.ytDlpFormat?.split("|", limit = 2)
         val audioOnly = parts?.getOrNull(0)?.toBooleanStrictOrNull() ?: false
-        val formatSelector = parts?.getOrNull(1) ?: YtDlpExtension.DEFAULT_PRESETS.first().formatSelector
+        val formatSelector = parts?.getOrNull(1) ?: YtDlpSupport.DEFAULT_PRESETS.first().formatSelector
         val tempDir = File(entity.partFilePath)
         val baseName = entity.fileName.substringBeforeLast('.')
 

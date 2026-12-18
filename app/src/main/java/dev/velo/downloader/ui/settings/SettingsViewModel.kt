@@ -134,6 +134,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun checkAndInstallUpdate(context: Context) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         val current = _updateState.value
         if (current is AppUpdateUiState.Checking || current is AppUpdateUiState.Downloading) return
 

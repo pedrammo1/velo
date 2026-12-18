@@ -1,0 +1,1 @@
+Beta: Material 3 download manager with AdBlock browser, multi-segment engine.

@@ -2,6 +2,12 @@
 
 All notable releases of **Velo** are documented here.
 
+## v3.3.0 (2026-12-18)
+- **Beta release**: Velo is now explicitly marked as beta in the README and store metadata while it matures.
+- **Distribution flavors**: Added `full`, `lite`, and `foss` product flavors. `full` bundles `yt-dlp + FFmpeg` and the in-app self-updater; `lite` drops the yt-dlp/FFmpeg bundle for a much smaller APK while keeping the multi-segment engine, DoH, proxy, AdBlock browser, and self-updater; `foss` additionally disables the self-updater and removes `REQUEST_INSTALL_PACKAGES` for F-Droid / IzzyOnDroid compliance.
+- **Storefront & metadata**: README badges (including Status: Beta), Add to Obtainium, flavor download table, screenshots gallery placeholders, Fastlane metadata, and a GitHub social preview image.
+- **Build**: Gradle wrapper validation in CI, per-flavor unit tests (`full`/`lite`/`foss`) and per-flavor signed release APKs; Room database (version 4) and release-signing guard unchanged.
+
 ## v3.2.0 (2026-11-29)
 - **AdBlock & Filter Engine**: Fixed `AdBlockExtension.loadCachedLists()` dropping `$third-party` and `$domain=` rules; switched filter parsing to low-memory line streaming; added eTLD+1 subdomain matching so same-site CDNs aren't treated as third-party.
 - **RFC 8484 DNS-over-HTTPS**: Replaced manual JSON DoH with `okhttp-dnsoverhttps` and hardcoded bootstrap IPs (fixing Quad9 JSON deprecation, parallel IPv4/IPv6 queries, proxy routing, and exact DoH host checks).

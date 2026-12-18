@@ -8,7 +8,7 @@ import dev.velo.downloader.data.prefs.VeloSettings
 import dev.velo.downloader.data.prefs.buildProxyUriOrNull
 import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.extensions.sniffer.MediaSnifferExtension
-import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpSupport
 import dev.velo.downloader.ui.common.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,8 +113,8 @@ class FormattersTest {
 
     @Test
     fun ytDlpDetectsHlsM3u8AndDashMpdStreams() {
-        assertTrue(YtDlpExtension.isLikelyMediaSiteUrl("https://cdn.example.com/hls/master.m3u8?token=abc"))
-        assertTrue(YtDlpExtension.isLikelyMediaSiteUrl("https://cdn.example.com/dash/manifest.mpd#t=10"))
-        assertFalse(YtDlpExtension.isLikelyMediaSiteUrl("https://cdn.example.com/files/archive.zip"))
+        assertTrue(YtDlpSupport.isLikelyMediaSiteUrl("https://cdn.example.com/hls/master.m3u8?token=abc"))
+        assertTrue(YtDlpSupport.isLikelyMediaSiteUrl("https://cdn.example.com/dash/manifest.mpd#t=10"))
+        assertFalse(YtDlpSupport.isLikelyMediaSiteUrl("https://cdn.example.com/files/archive.zip"))
     }
 }
