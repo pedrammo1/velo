@@ -1,0 +1,25 @@
+Velo is a fast, private Material 3 download manager for Android with a built-in ad-filtering browser.
+
+Download engine
+• Up to 16 parallel HTTP/1.1 Range segments with dynamic tail work-stealing
+• Strict 206 + Content-Range validation, ETag/If-Range resume, Retry-After handling
+• Priority queue, scheduled downloads, Wi-Fi auto-resume, checksum verification
+• Speed limiter with live per-connection lane telemetry
+
+Browser and privacy
+• Multi-tab WebView browser with isolated private tabs
+• AdGuard-based ad and tracker filtering with cosmetic hiding
+• RFC 8484 DNS-over-HTTPS (Cloudflare, AdGuard, Google, Quad9)
+• HTTP and SOCKS5 proxy support across downloads, images and WebView
+• Zero telemetry or analytics; backups disabled
+
+Flavors
+• full: bundles yt-dlp + FFmpeg for media-site and .m3u8/.mpd stream downloads
+• lite: same engine and browser without the yt-dlp pack (much smaller APK)
+• foss: like lite, without the in-app updater or install-packages permission, ready for F-Droid and IzzyOnDroid
+
+Files and storage
+• Built-in file manager with categories and SD card / SAF support
+• Fail-closed MediaStore export and UTF-8-safe filenames
+
+Velo is free and open source under GPL-3.0.

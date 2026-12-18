@@ -23,6 +23,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_YTDLP", "true")
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+        }
+        create("lite") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_YTDLP", "false")
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+        }
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_YTDLP", "false")
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+        }
+    }
+
     val keystorePath = System.getenv("VELO_KEYSTORE_PATH")
     val keystorePassword = System.getenv("VELO_KEYSTORE_PASSWORD")
     val keyAliasName = System.getenv("VELO_KEY_ALIAS")
@@ -142,8 +162,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    implementation(libs.youtubedl.library)
-    implementation(libs.youtubedl.ffmpeg)
+    fullImplementation(libs.youtubedl.library)
+    fullImplementation(libs.youtubedl.ffmpeg)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

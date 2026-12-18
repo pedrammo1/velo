@@ -1,0 +1,6 @@
+Velo 3.2.0
+• AdBlock engine fixes with eTLD+1 third-party scoping
+• RFC 8484 DNS-over-HTTPS via okhttp-dnsoverhttps
+• .m3u8/.mpd streams routed through yt-dlp + FFmpeg
+• Fail-closed updater with SHA-256 and signing-certificate checks
+• Android 14/15 stability and privacy fixes

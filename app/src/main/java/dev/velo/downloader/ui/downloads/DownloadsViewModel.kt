@@ -1,5 +1,6 @@
 package dev.velo.downloader.ui.downloads
 
+import dev.velo.downloader.BuildConfig
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
@@ -16,7 +17,7 @@ import dev.velo.downloader.engine.FileCategoryResolver
 import dev.velo.downloader.engine.ProbeResult
 import dev.velo.downloader.extensions.ExtensionIds
 import dev.velo.downloader.extensions.ytdlp.ExtractedMediaInfo
-import dev.velo.downloader.extensions.ytdlp.YtDlpExtension
+import dev.velo.downloader.extensions.ytdlp.YtDlpSupport
 import dev.velo.downloader.extensions.ytdlp.YtDlpFormatPreset
 import dev.velo.downloader.ui.common.Formatters
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -213,12 +214,12 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             referer = referer,
             userAgent = userAgent,
             cookie = cookie,
-            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed),
+            isLikelyMediaSite = YtDlpSupport.isLikelyMediaSiteUrl(trimmed),
             storageTarget = if (useSd) StorageTarget.SD_CARD else StorageTarget.INTERNAL,
             customTreeUri = if (useSd) currentSettings.sdCardTreeUri else currentSettings.customDownloadTreeUri,
             customFolderLabel = if (useSd) currentSettings.sdCardFolderLabel else currentSettings.customDownloadFolderLabel
         )
-        if (trimmed.startsWith("http", ignoreCase = true) && !YtDlpExtension.isLikelyMediaSiteUrl(trimmed)) {
+        if (trimmed.startsWith("http", ignoreCase = true) && !YtDlpSupport.isLikelyMediaSiteUrl(trimmed)) {
             probeDraftUrl()
         }
     }
@@ -232,7 +233,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
             ytDlpInfo = null,
             selectedPreset = null,
             ytDlpError = null,
-            isLikelyMediaSite = YtDlpExtension.isLikelyMediaSiteUrl(trimmed)
+            isLikelyMediaSite = YtDlpSupport.isLikelyMediaSiteUrl(trimmed)
         )
     }
 
@@ -332,6 +333,10 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun enableAndFetchYtDlp() {
         val current = _addDraft.value
+        if (!BuildConfig.ENABLE_YTDLP) {
+            _addDraft.value = _addDraft.value.copy(ytDlpError = "yt-dlp is not included in this build")
+            return
+        }
         if (current.isExtractingYtDlp) return
         val cleanUrl = current.url.trim()
         if (!cleanUrl.startsWith("http")) return
@@ -400,12 +405,12 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     scheduledAtMillis = scheduledAt,
                     targetTreeUri = draft.customTreeUri
                 )
-            } else if (draft.isLikelyMediaSite) {
+            } else if (draft.isLikelyMediaSite && BuildConfig.ENABLE_YTDLP) {
                 // Auto-enable unified yt-dlp + FFmpeg pack smoothly for media sites
                 if (!extensions.isEnabled(ExtensionIds.YT_DLP)) {
                     extensions.toggleExtension(ExtensionIds.YT_DLP, true)
                 }
-                val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
+                val defaultPreset = YtDlpSupport.DEFAULT_PRESETS.first()
                 coordinator.enqueueYtDlpDownload(
                     url = cleanUrl,
                     title = draft.customFileName.ifBlank { "Velo Media" },
@@ -450,9 +455,9 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
         viewModelScope.launch {
             val ytDlpActive = extensions.isEnabled(ExtensionIds.YT_DLP)
-            val defaultPreset = YtDlpExtension.DEFAULT_PRESETS.first()
+            val defaultPreset = YtDlpSupport.DEFAULT_PRESETS.first()
             urls.forEach { url ->
-                if (ytDlpActive && YtDlpExtension.isLikelyMediaSiteUrl(url)) {
+                if (ytDlpActive && YtDlpSupport.isLikelyMediaSiteUrl(url)) {
                     coordinator.enqueueYtDlpDownload(
                         url = url,
                         title = "Velo Media",

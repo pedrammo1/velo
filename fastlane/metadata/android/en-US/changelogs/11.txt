@@ -1,0 +1,6 @@
+Velo 3.3.0
+• New full, lite and foss distribution flavors
+• lite/foss drop the yt-dlp + FFmpeg pack for a much smaller APK
+• foss removes the in-app updater and install-packages permission for F-Droid / IzzyOnDroid
+• Storefront README with Obtainium support and Fastlane metadata
+• Gradle Wrapper validation in CI; unit tests now run for all flavors
