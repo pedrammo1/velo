@@ -1,5 +1,7 @@
 Velo is a fast, private Material 3 download manager for Android with a built-in ad-filtering browser.
 
+Velo is currently in beta — feedback and bug reports are welcome via GitHub Issues.
+
 Download engine
 • Up to 16 parallel HTTP/1.1 Range segments with dynamic tail work-stealing
 • Strict 206 + Content-Range validation, ETag/If-Range resume, Retry-After handling

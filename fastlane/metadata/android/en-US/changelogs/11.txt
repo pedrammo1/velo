@@ -1,4 +1,5 @@
-Velo 3.3.0
+Velo 3.3.0 (Beta)
+• Beta release: feedback and bug reports welcome via GitHub Issues
 • New full, lite and foss distribution flavors
 • lite/foss drop the yt-dlp + FFmpeg pack for a much smaller APK
 • foss removes the in-app updater and install-packages permission for F-Droid / IzzyOnDroid

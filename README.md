@@ -13,11 +13,14 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" /></a>
   <a href="https://github.com/pedrammo1/velo/actions/workflows/build.yml"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/pedrammo1/velo/build.yml?label=Build" /></a>
   <img alt="Min Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-green.svg" />
+  <img alt="Status: Beta" src="https://img.shields.io/badge/Status-Beta-orange.svg" />
 </p>
 
 <p align="center">
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/pedrammo1/velo"><img alt="Add to Obtainium" src="https://img.shields.io/badge/Obtainium-Add%20to%20Obtainium-5B4CAD.svg" /></a>
 </p>
+
+> **Status: Beta** — Velo is currently in beta. Feedback and bug reports are welcome via [GitHub Issues](https://github.com/pedrammo1/velo/issues).
 
 ## Screenshots
 
