@@ -162,8 +162,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    fullImplementation(libs.youtubedl.library)
-    fullImplementation(libs.youtubedl.ffmpeg)
+    "fullImplementation"(libs.youtubedl.library)
+    "fullImplementation"(libs.youtubedl.ffmpeg)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
