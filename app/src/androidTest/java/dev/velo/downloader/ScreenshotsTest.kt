@@ -5,10 +5,9 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,10 +58,14 @@ class ScreenshotsTest {
         }
     }
 
-    private fun tapTab(label: String) {
-        composeRule.onAllNodesWithText(label).onFirst().performClick()
+    private fun tapTab(index: Int) {
+        // Bottom navigation has 5 equally spaced tabs; tap by position so
+        // the tap cannot land on a same-labelled node elsewhere on screen.
+        composeRule.onRoot().performTouchInput {
+            click(Offset(width * (0.1f + 0.2f * index), height * 0.935f))
+        }
         composeRule.waitForIdle()
-        Thread.sleep(1000)
+        Thread.sleep(1200)
     }
 
     @Test
@@ -72,9 +75,9 @@ class ScreenshotsTest {
             composeRule.waitForIdle()
             Thread.sleep(1500)
             capture("01-downloads")
-            tapTab("Browser")
+            tapTab(2) // Browser
             capture("03-browser-adblock")
-            tapTab("Settings")
+            tapTab(4) // Settings
             capture("04-files-settings")
         }
     }
