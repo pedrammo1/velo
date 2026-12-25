@@ -40,8 +40,9 @@ jobs:
           profile: pixel_6
           script: |
             ./gradlew assembleFullDebug assembleFullDebugAndroidTest --stacktrace
-            adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
-            adb install -r app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk
+            find app/build/outputs/apk -name '*.apk'
+            APP_APK=$(find app/build/outputs/apk/full/debug -name '*x86_64*.apk' | head -n 1); test -n "$APP_APK" || APP_APK=$(find app/build/outputs/apk/full/debug -name '*.apk' | head -n 1); echo "Installing $APP_APK"; adb install -r "$APP_APK"
+            TEST_APK=$(find app/build/outputs/apk/androidTest -name '*.apk' | head -n 1); echo "Installing $TEST_APK"; adb install -r "$TEST_APK"
             adb shell pm grant dev.velo.downloader android.permission.POST_NOTIFICATIONS || true
             adb shell am instrument -w -e class dev.velo.downloader.ScreenshotsTest dev.velo.downloader.test/androidx.test.runner.AndroidJUnitRunner
             mkdir -p screenshots-out
