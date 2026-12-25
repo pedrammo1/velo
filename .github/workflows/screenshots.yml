@@ -39,7 +39,11 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            ./gradlew connectedFullDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.velo.downloader.ScreenshotsTest --stacktrace
+            ./gradlew assembleFullDebug assembleFullDebugAndroidTest --stacktrace
+            adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk
+            adb shell pm grant dev.velo.downloader android.permission.POST_NOTIFICATIONS || true
+            adb shell am instrument -w -e class dev.velo.downloader.ScreenshotsTest dev.velo.downloader.test/androidx.test.runner.AndroidJUnitRunner
             mkdir -p screenshots-out
             adb pull /sdcard/Android/data/dev.velo.downloader/files/screenshots/. screenshots-out/
             ls -lh screenshots-out/
