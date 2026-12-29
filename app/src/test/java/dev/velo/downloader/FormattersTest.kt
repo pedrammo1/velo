@@ -117,4 +117,20 @@ class FormattersTest {
         assertTrue(YtDlpSupport.isLikelyMediaSiteUrl("https://cdn.example.com/dash/manifest.mpd#t=10"))
         assertFalse(YtDlpSupport.isLikelyMediaSiteUrl("https://cdn.example.com/files/archive.zip"))
     }
+
+    @Test
+    fun downloadableFileUrlsOpenDownloadSheet() {
+        assertTrue(Formatters.isDownloadableFileUrl("https://example.com/files/app.apk"))
+        assertTrue(Formatters.isDownloadableFileUrl("https://example.com/movie.MKV?token=abc"))
+        assertTrue(Formatters.isDownloadableFileUrl("http://mirror.example.org/archive.tar.gz#part"))
+    }
+
+    @Test
+    fun webPageUrlsOpenInBrowser() {
+        assertFalse(Formatters.isDownloadableFileUrl("https://example.com/article"))
+        assertFalse(Formatters.isDownloadableFileUrl("https://example.com/watch?v=abc123"))
+        assertFalse(Formatters.isDownloadableFileUrl("https://zip.example.com/page"))
+        assertFalse(Formatters.isDownloadableFileUrl(null))
+        assertFalse(Formatters.isDownloadableFileUrl(""))
+    }
 }
