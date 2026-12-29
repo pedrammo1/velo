@@ -33,6 +33,7 @@ import dev.velo.downloader.ui.theme.VeloTheme
 
 class MainActivity : ComponentActivity() {
     private var incomingUrlState by mutableStateOf<String?>(null)
+    private var incomingUrlFromShare by mutableStateOf(false)
     private var openCompletedDownloadId by mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,7 +84,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 VeloRootScreen(
                     sharedIncomingUrl = incomingUrlState,
-                    onConsumedIncomingUrl = { incomingUrlState = null },
+                    sharedIncomingFromShare = incomingUrlFromShare,
+                    onConsumedIncomingUrl = {
+                        incomingUrlState = null
+                        incomingUrlFromShare = false
+                    },
                     pendingOpenDownloadId = openCompletedDownloadId,
                     onConsumedOpenDownloadId = { openCompletedDownloadId = null },
                     downloadsViewModel = downloadsViewModel
@@ -110,6 +115,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (!extracted.isNullOrBlank()) {
+            incomingUrlFromShare = intent.action == Intent.ACTION_SEND
             incomingUrlState = extracted
         }
     }
