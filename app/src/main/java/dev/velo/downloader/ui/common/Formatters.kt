@@ -20,6 +20,23 @@ object Formatters {
         return seen.toList()
     }
 
+    private val DOWNLOADABLE_EXTENSIONS = listOf(
+        ".zip", ".rar", ".7z", ".apk", ".mp4", ".mkv",
+        ".mp3", ".pdf", ".iso", ".bin", ".tar", ".gz"
+    )
+
+    /**
+     * True when the URL path points at a downloadable file (ignoring any
+     * query string or fragment), mirroring the VIEW intent-filter in the
+     * manifest. Such links open the add-download sheet; every other link
+     * opens in the built-in browser, like a regular browser app.
+     */
+    fun isDownloadableFileUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        return DOWNLOADABLE_EXTENSIONS.any { path.endsWith(it) }
+    }
+
     fun formatBytes(bytes: Long): String {
         if (bytes < 0L) return "Unknown"
         if (bytes < 1024L) return "$bytes B"

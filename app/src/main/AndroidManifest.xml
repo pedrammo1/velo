@@ -46,6 +46,19 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- Browser handler: appear in the system link chooser next to
+                 browsers (and be eligible as the default browser). Plain
+                 web links open in the built-in browser; file links below
+                 keep opening the add-download sheet. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.APP_BROWSER" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
