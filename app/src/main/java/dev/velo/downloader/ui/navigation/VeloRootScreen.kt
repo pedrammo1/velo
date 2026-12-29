@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.velo.downloader.ui.browser.BrowserScreen
+import dev.velo.downloader.ui.common.Formatters
 import dev.velo.downloader.ui.browser.BrowserViewModel
 import dev.velo.downloader.ui.downloads.AddDownloadSheet
 import dev.velo.downloader.ui.downloads.DownloadsScreen
@@ -72,6 +73,7 @@ private enum class VeloTab(
 @Composable
 fun VeloRootScreen(
     sharedIncomingUrl: String?,
+    sharedIncomingFromShare: Boolean = false,
     onConsumedIncomingUrl: () -> Unit,
     pendingOpenDownloadId: Long? = null,
     onConsumedOpenDownloadId: () -> Unit = {},
@@ -101,9 +103,16 @@ fun VeloRootScreen(
 
     LaunchedEffect(sharedIncomingUrl) {
         if (!sharedIncomingUrl.isNullOrBlank()) {
-            downloadsViewModel.prepareNewDraft(url = sharedIncomingUrl)
-            pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
-            showAddSheet = true
+            if (sharedIncomingFromShare || Formatters.isDownloadableFileUrl(sharedIncomingUrl)) {
+                downloadsViewModel.prepareNewDraft(url = sharedIncomingUrl)
+                pagerState.animateScrollToPage(VeloTab.DOWNLOADS.ordinal)
+                showAddSheet = true
+            } else {
+                // Opened from the system link chooser like a browser:
+                // load the page in the built-in browser.
+                browserViewModel.newTab(initialUrl = sharedIncomingUrl)
+                pagerState.animateScrollToPage(VeloTab.BROWSER.ordinal)
+            }
             onConsumedIncomingUrl()
         }
     }
