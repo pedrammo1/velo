@@ -1,0 +1,1 @@
+Velo now appears in the Android link chooser next to browsers. Open web links with Velo to view them in its AdBlock browser; downloadable file links open the download sheet.
