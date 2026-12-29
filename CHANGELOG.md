@@ -2,6 +2,9 @@
 
 All notable releases of **Velo** are documented here.
 
+## v3.3.1 (2026-12-29)
+- **Browser link handler**: Velo now appears in the Android link chooser next to browsers; web links open in the AdBlock browser, file links open the download sheet.
+
 ## v3.3.0 (2026-12-18)
 - **Beta release**: Velo is now explicitly marked as beta in the README and store metadata while it matures.
 - **Distribution flavors**: Added `full`, `lite`, and `foss` product flavors. `full` bundles `yt-dlp + FFmpeg` and the in-app self-updater; `lite` drops the yt-dlp/FFmpeg bundle for a much smaller APK while keeping the multi-segment engine, DoH, proxy, AdBlock browser, and self-updater; `foss` additionally disables the self-updater and removes `REQUEST_INSTALL_PACKAGES` for F-Droid / IzzyOnDroid compliance.
